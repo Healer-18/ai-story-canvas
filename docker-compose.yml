@@ -1,0 +1,21 @@
+services:
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      - DATABASE_URL=sqlite:///./data/studio.db
+      - STORAGE_DIR=/app/data/storage
+      - CORS_ORIGINS=http://localhost,http://127.0.0.1
+      - MAX_UPLOAD_MB=200
+    volumes:
+      - ./backend/data:/app/data
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "80:80"

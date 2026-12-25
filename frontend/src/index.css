@@ -1,0 +1,108 @@
+@import '@xyflow/react/dist/style.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: 'Inter', 'Microsoft YaHei', 'PingFang SC', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: #07080c;
+  background-image:
+    radial-gradient(ellipse 65% 40% at 22% -8%, rgba(56, 189, 248, 0.09), transparent 70%),
+    radial-gradient(ellipse 55% 35% at 85% 0%, rgba(139, 92, 246, 0.08), transparent 70%);
+  color: #f3f4f6;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 精致玻璃态容器工具类 */
+.glass-panel {
+  background: rgba(14, 16, 23, 0.82);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.glass-card {
+  background: linear-gradient(180deg, rgba(24, 27, 37, 0.88) 0%, rgba(17, 19, 27, 0.94) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 12px 32px -16px rgba(0, 0, 0, 0.75);
+}
+
+.glass-card:hover {
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+/* 细腻暗色滚动条 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+/* React Flow 高级暗黑画布微调 */
+.react-flow__background {
+  background-color: #07080c !important;
+}
+.react-flow__controls {
+  border-radius: 12px !important;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5) !important;
+}
+.react-flow__controls button {
+  background: rgba(18, 21, 30, 0.92) !important;
+  color: #d1d5db !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+.react-flow__controls button:hover {
+  background: rgba(34, 39, 54, 0.95) !important;
+  color: #ffffff !important;
+}
+.react-flow__minimap {
+  background: rgba(14, 16, 23, 0.92) !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-radius: 14px !important;
+  overflow: hidden;
+}
+.react-flow__edge-path {
+  stroke: rgba(148, 163, 184, 0.45) !important;
+  stroke-width: 1.8px !important;
+}
+.react-flow__edge.animated .react-flow__edge-path {
+  stroke: #38bdf8 !important;
+}
+
+/* 表单下拉框暗色一致性 */
+select option {
+  background-color: #131620;
+  color: #f3f4f6;
+}
+
+/* 小屏笔记本适配 */
+@media (max-height: 760px) {
+  h1 + p {
+    display: none;
+  }
+  .py-5 {
+    padding-top: 0.65rem;
+    padding-bottom: 0.65rem;
+  }
+  .py-6 {
+    padding-top: 0.85rem;
+    padding-bottom: 0.85rem;
+  }
+}

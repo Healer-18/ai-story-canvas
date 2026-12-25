@@ -1,0 +1,123 @@
+import json
+from typing import Any, Dict
+
+from .db import Asset, ChatMessage, ExportJob, ModelConfig, Project, Shot
+
+
+def mask_key(key: str) -> str:
+    if not key:
+        return ""
+    if len(key) <= 8:
+        return "****"
+    return f"{key[:4]}...{key[-4:]}"
+
+
+def serialize_project(p: Project) -> Dict[str, Any]:
+    return {
+        "id": p.id,
+        "name": p.name,
+        "script_title": p.script_title,
+        "raw_script": p.raw_script,
+        "aspect_ratio": p.aspect_ratio,
+        "selected_style": p.selected_style,
+        "style_prompt": p.style_prompt,
+        "style_options": json.loads(p.style_options_json or "[]"),
+        "style_confirmed": bool(p.style_confirmed),
+        "owner_name": p.owner_name,
+        "bgm_url": p.bgm_url,
+        "created_at": p.created_at.isoformat() if p.created_at else "",
+        "updated_at": p.updated_at.isoformat() if p.updated_at else "",
+    }
+
+
+def serialize_asset(a: Asset) -> Dict[str, Any]:
+    return {
+        "id": a.id,
+        "project_id": a.project_id,
+        "asset_type": a.asset_type,
+        "name": a.name,
+        "badge": a.badge,
+        "description": a.description,
+        "prompt": a.prompt,
+        "variants": json.loads(a.variants_json or "[]"),
+        "image_url": a.image_url,
+        "media_url": a.media_url,
+        "status": a.status,
+        "error_message": a.error_message,
+        "canvas_x": a.canvas_x,
+        "canvas_y": a.canvas_y,
+        "has_custom_pos": bool(a.has_custom_pos),
+        "created_at": a.created_at.isoformat() if a.created_at else "",
+        "updated_at": a.updated_at.isoformat() if a.updated_at else "",
+    }
+
+
+def serialize_shot(s: Shot) -> Dict[str, Any]:
+    return {
+        "id": s.id,
+        "project_id": s.project_id,
+        "order_index": s.order_index,
+        "title": s.title,
+        "shot_type": s.shot_type,
+        "duration_sec": s.duration_sec,
+        "dialogue": s.dialogue,
+        "visual_prompt": s.visual_prompt,
+        "camera_motion": s.camera_motion,
+        "linked_asset_ids": json.loads(s.linked_asset_ids_json or "[]"),
+        "image_url": s.image_url,
+        "image_status": s.image_status,
+        "video_url": s.video_url,
+        "video_status": s.video_status,
+        "audio_url": s.audio_url,
+        "audio_status": s.audio_status,
+        "audio_duration_sec": s.audio_duration_sec,
+        "error_message": s.error_message,
+        "created_at": s.created_at.isoformat() if s.created_at else "",
+        "updated_at": s.updated_at.isoformat() if s.updated_at else "",
+    }
+
+
+def serialize_model(m: ModelConfig) -> Dict[str, Any]:
+    return {
+        "id": m.id,
+        "name": m.name,
+        "capability": m.capability,
+        "provider_type": m.provider_type,
+        "base_url": m.base_url,
+        "has_api_key": bool(m.api_key),
+        "api_key_masked": mask_key(m.api_key),
+        "model_name": m.model_name,
+        "extra": json.loads(m.extra_json or "{}"),
+        "is_default": bool(m.is_default),
+        "created_at": m.created_at.isoformat() if m.created_at else "",
+    }
+
+
+def serialize_message(msg: ChatMessage) -> Dict[str, Any]:
+    return {
+        "id": msg.id,
+        "project_id": msg.project_id,
+        "role": msg.role,
+        "content": msg.content,
+        "message_type": msg.message_type,
+        "meta": json.loads(msg.meta_json or "{}"),
+        "created_at": msg.created_at.isoformat() if msg.created_at else "",
+    }
+
+
+def serialize_export(e: ExportJob) -> Dict[str, Any]:
+    return {
+        "id": e.id,
+        "project_id": e.project_id,
+        "status": e.status,
+        "output_url": e.output_url,
+        "srt_url": e.srt_url,
+        "resolution": e.resolution,
+        "burn_subtitles": bool(e.burn_subtitles),
+        "transition": e.transition,
+        "bgm_volume": e.bgm_volume,
+        "duration_sec": e.duration_sec,
+        "log": e.log,
+        "error_message": e.error_message,
+        "created_at": e.created_at.isoformat() if e.created_at else "",
+    }

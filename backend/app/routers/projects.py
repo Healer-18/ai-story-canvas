@@ -1,0 +1,405 @@
+import io
+import json
+import uuid
+from pathlib import Path
+from typing import Optional
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from sqlalchemy.orm import Session
+
+from ..config import (
+    ALLOWED_AUDIO_EXTS,
+    ALLOWED_SCRIPT_EXTS,
+    MAX_UPLOAD_MB,
+    STORAGE_DIR,
+    cleanup_media_files,
+)
+from ..db import Asset, ChatMessage, ExportJob, ModelConfig, Project, Shot, get_db
+from ..providers import DEFAULT_STYLES, generate_chat_reply, parse_script_with_model
+from ..schemas import (
+    ChatSendRequest,
+    ProjectCreate,
+    ProjectUpdate,
+    ScriptParseRequest,
+    StyleConfirmRequest,
+)
+from ..serializers import (
+    serialize_asset,
+    serialize_export,
+    serialize_message,
+    serialize_project,
+    serialize_shot,
+)
+
+router = APIRouter(prefix="/api/projects", tags=["projects"])
+
+
+def _get_default_model(db: Session, capability: str, model_config_id: Optional[int] = None) -> Optional[ModelConfig]:
+    if model_config_id:
+        cfg = db.query(ModelConfig).filter(ModelConfig.id == model_config_id).first()
+        if cfg:
+            return cfg
+    cfg = (
+        db.query(ModelConfig)
+        .filter(ModelConfig.capability == capability, ModelConfig.is_default.is_(True))
+        .first()
+    )
+    if cfg:
+        return cfg
+    return db.query(ModelConfig).filter(ModelConfig.capability == capability).first()
+
+
+def _extract_uploaded_text(filename: str, content: bytes) -> str:
+    ext = Path(filename or "").suffix.lower()
+    if ext == ".docx":
+        from docx import Document
+
+        doc = Document(io.BytesIO(content))
+        return "\n".join(p.text for p in doc.paragraphs if p.text.strip())
+    for enc in ("utf-8-sig", "utf-8", "gb18030", "gbk"):
+        try:
+            return content.decode(enc)
+        except Exception:
+            continue
+    return content.decode("utf-8", errors="ignore")
+
+
+@router.get("")
+def list_projects(db: Session = Depends(get_db)):
+    items = db.query(Project).order_by(Project.updated_at.desc()).all()
+    return [serialize_project(p) for p in items]
+
+
+@router.post("")
+def create_project(payload: ProjectCreate, db: Session = Depends(get_db)):
+    p = Project(
+        name=payload.name.strip() or "未命名画布",
+        script_title=payload.script_title.strip() or "提词器大字稿",
+        aspect_ratio=payload.aspect_ratio or "9:16",
+        raw_script=payload.raw_script or "",
+        style_options_json=json.dumps(DEFAULT_STYLES, ensure_ascii=False),
+    )
+    db.add(p)
+    db.commit()
+    db.refresh(p)
+
+    db.add(
+        ChatMessage(
+            project_id=p.id,
+            role="assistant",
+            content="欢迎使用独立 AI 短剧画布！请在右侧上传提词器文案（支持 .txt / .md / .docx / .srt），或直接粘贴大字稿，我会自动为你拆分角色、场景、道具和分镜，并同步到完整画布。",
+            message_type="text",
+        )
+    )
+    db.commit()
+    return serialize_project(p)
+
+
+@router.get("/{project_id}")
+def get_project_detail(project_id: int, db: Session = Depends(get_db)):
+    p = db.query(Project).filter(Project.id == project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="项目不存在")
+    assets = db.query(Asset).filter(Asset.project_id == project_id).order_by(Asset.id.asc()).all()
+    shots = db.query(Shot).filter(Shot.project_id == project_id).order_by(Shot.order_index.asc(), Shot.id.asc()).all()
+    messages = db.query(ChatMessage).filter(ChatMessage.project_id == project_id).order_by(ChatMessage.id.asc()).all()
+    exports = db.query(ExportJob).filter(ExportJob.project_id == project_id).order_by(ExportJob.id.desc()).all()
+    return {
+        "project": serialize_project(p),
+        "assets": [serialize_asset(a) for a in assets],
+        "shots": [serialize_shot(s) for s in shots],
+        "messages": [serialize_message(m) for m in messages],
+        "exports": [serialize_export(e) for e in exports],
+    }
+
+
+@router.patch("/{project_id}")
+def update_project(project_id: int, payload: ProjectUpdate, db: Session = Depends(get_db)):
+    p = db.query(Project).filter(Project.id == project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="项目不存在")
+    data = payload.model_dump(exclude_unset=True)
+    for k, v in data.items():
+        setattr(p, k, v)
+    db.commit()
+    db.refresh(p)
+    return serialize_project(p)
+
+
+@router.delete("/{project_id}")
+def delete_project(project_id: int, db: Session = Depends(get_db)):
+    p = db.query(Project).filter(Project.id == project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="项目不存在")
+
+    # 收集该项目关联的所有本地媒体文件，删除项目后自动清理磁盘空间
+    media_urls = [p.bgm_url]
+    for a in db.query(Asset).filter(Asset.project_id == project_id).all():
+        media_urls.extend([a.image_url, a.media_url])
+    for s in db.query(Shot).filter(Shot.project_id == project_id).all():
+        media_urls.extend([s.image_url, s.video_url, s.audio_url])
+    for e in db.query(ExportJob).filter(ExportJob.project_id == project_id).all():
+        media_urls.extend([e.output_url, e.srt_url])
+
+    db.delete(p)
+    db.commit()
+    cleanup_media_files(media_urls)
+    return {"ok": True}
+
+
+@router.post("/{project_id}/upload-script")
+async def upload_script(
+    project_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    p = db.query(Project).filter(Project.id == project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="项目不存在")
+    ext = Path(file.filename or ".txt").suffix.lower() or ".txt"
+    if ext not in ALLOWED_SCRIPT_EXTS:
+        raise HTTPException(status_code=400, detail="不支持的文案格式，请上传 .txt / .md / .docx / .srt 文件")
+
+    raw = await file.read(10 * 1024 * 1024 + 1)
+    if len(raw) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="文案文件不能超过 10 MB")
+    text = _extract_uploaded_text(file.filename or "script.txt", raw).strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="文件内容为空，无法读取文案")
+
+    safe_name = f"script_{uuid.uuid4().hex[:10]}{ext}"
+    (STORAGE_DIR / "uploads" / safe_name).write_bytes(raw)
+
+    p.raw_script = text
+    p.script_title = Path(file.filename or "提词器大字稿").stem
+    db.add(
+        ChatMessage(
+            project_id=p.id,
+            role="user",
+            content=f"已上传提词器文案《{file.filename}》（共 {len(text)} 字）",
+            message_type="text",
+        )
+    )
+    db.commit()
+    db.refresh(p)
+    return {"project": serialize_project(p), "char_count": len(text)}
+
+
+@router.post("/{project_id}/upload-bgm")
+async def upload_bgm(
+    project_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    p = db.query(Project).filter(Project.id == project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="项目不存在")
+    ext = Path(file.filename or ".mp3").suffix.lower() or ".mp3"
+    if ext not in ALLOWED_AUDIO_EXTS:
+        raise HTTPException(status_code=400, detail="背景音乐仅支持常见音频格式（mp3 / wav / m4a / aac / ogg / flac）")
+
+    filename = f"bgm_{uuid.uuid4().hex[:10]}{ext}"
+    out_path = STORAGE_DIR / "bgm" / filename
+    max_bytes = MAX_UPLOAD_MB * 1024 * 1024
+    total = 0
+    try:
+        with out_path.open("wb") as fp:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_bytes:
+                    raise HTTPException(status_code=413, detail=f"音频文件超过大小限制（最大 {MAX_UPLOAD_MB} MB）")
+                fp.write(chunk)
+    except HTTPException:
+        out_path.unlink(missing_ok=True)
+        raise
+
+    old_bgm = p.bgm_url
+    p.bgm_url = f"/media/bgm/{filename}"
+    db.commit()
+    db.refresh(p)
+    if old_bgm and old_bgm != p.bgm_url:
+        cleanup_media_files([old_bgm])
+    return {"bgm_url": p.bgm_url, "project": serialize_project(p)}
+
+
+@router.post("/{project_id}/parse-script")
+async def parse_script(
+    project_id: int,
+    payload: ScriptParseRequest,
+    db: Session = Depends(get_db),
+):
+    p = db.query(Project).filter(Project.id == project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="项目不存在")
+
+    script_text = (payload.script_text if payload.script_text is not None else p.raw_script).strip()
+    if not script_text:
+        raise HTTPException(status_code=400, detail="请先上传或输入提词器文案")
+
+    if payload.script_title:
+        p.script_title = payload.script_title.strip()
+    p.raw_script = script_text
+
+    llm_cfg = _get_default_model(db, "llm", payload.model_config_id)
+    try:
+        parsed = await parse_script_with_model(script_text, p.script_title, llm_cfg)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"拆解文案失败：{exc}")
+
+    if payload.clear_existing:
+        db.query(Asset).filter(
+            Asset.project_id == p.id,
+            Asset.asset_type.in_(["character", "scene", "prop", "script"]),
+        ).delete(synchronize_session=False)
+        db.query(Shot).filter(Shot.project_id == p.id).delete(synchronize_session=False)
+
+    script_asset = Asset(
+        project_id=p.id,
+        asset_type="script",
+        name=p.script_title or "提词器大字稿",
+        badge="原文",
+        description=f"共 {len(script_text)} 字",
+        prompt=script_text[:2000],
+        status="done",
+    )
+    db.add(script_asset)
+
+    name_to_asset_id = {}
+
+    def _add_group(items, asset_type):
+        for item in items or []:
+            nm = str(item.get("name", "")).strip()
+            if not nm:
+                continue
+            variants = item.get("variants") or ["默认形象"]
+            badge = item.get("badge") or f"共{len(variants)}个形象"
+            a = Asset(
+                project_id=p.id,
+                asset_type=asset_type,
+                name=nm,
+                badge=badge,
+                description=str(item.get("description", "")),
+                prompt=str(item.get("prompt", "")),
+                variants_json=json.dumps(variants, ensure_ascii=False),
+                status="idle",
+            )
+            db.add(a)
+            db.flush()
+            name_to_asset_id[nm] = a.id
+
+    _add_group(parsed.get("characters"), "character")
+    _add_group(parsed.get("scenes"), "scene")
+    _add_group(parsed.get("props"), "prop")
+
+    for idx, sh in enumerate(parsed.get("shots") or [], start=1):
+        linked_ids = []
+        for nm in list(sh.get("character_names") or []) + [sh.get("scene_name")] + list(sh.get("prop_names") or []):
+            if nm and nm in name_to_asset_id and name_to_asset_id[nm] not in linked_ids:
+                linked_ids.append(name_to_asset_id[nm])
+        shot = Shot(
+            project_id=p.id,
+            order_index=idx,
+            title=str(sh.get("title") or f"分镜 {idx:02d}"),
+            shot_type=str(sh.get("shot_type") or "中景"),
+            duration_sec=float(sh.get("duration_sec") or 4.0),
+            dialogue=str(sh.get("dialogue") or ""),
+            visual_prompt=str(sh.get("visual_prompt") or ""),
+            camera_motion=str(sh.get("camera_motion") or "缓慢推近"),
+            linked_asset_ids_json=json.dumps(linked_ids, ensure_ascii=False),
+        )
+        db.add(shot)
+
+    styles = parsed.get("style_options") or DEFAULT_STYLES
+    p.style_options_json = json.dumps(styles, ensure_ascii=False)
+    p.style_confirmed = False
+
+    summary = parsed.get("summary") or "已完成提词器文案拆解，请选择画风后确认。"
+    db.add(
+        ChatMessage(
+            project_id=p.id,
+            role="assistant",
+            content=summary,
+            message_type="style_picker",
+            meta_json=json.dumps({"style_options": styles}, ensure_ascii=False),
+        )
+    )
+    db.commit()
+    return get_project_detail(p.id, db)
+
+
+@router.post("/{project_id}/confirm-style")
+def confirm_style(project_id: int, payload: StyleConfirmRequest, db: Session = Depends(get_db)):
+    p = db.query(Project).filter(Project.id == project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="项目不存在")
+    p.selected_style = payload.style_name.strip()
+    if payload.style_prompt:
+        p.style_prompt = payload.style_prompt.strip()
+    else:
+        for s in json.loads(p.style_options_json or "[]"):
+            if s.get("name") == p.selected_style:
+                p.style_prompt = s.get("prompt", "")
+                break
+    if payload.aspect_ratio:
+        p.aspect_ratio = payload.aspect_ratio.strip()
+    p.style_confirmed = True
+
+    db.add(
+        ChatMessage(
+            project_id=p.id,
+            role="user",
+            content="我已确认以上信息",
+            message_type="text",
+        )
+    )
+    db.add(
+        ChatMessage(
+            project_id=p.id,
+            role="assistant",
+            content=f"画风已保存：{p.selected_style}，画面比例 {p.aspect_ratio}。之后所有基于本剧本的角色、场景、故事板都会统一按这个风格出图。",
+            message_type="style_confirmed",
+        )
+    )
+    db.commit()
+    return get_project_detail(p.id, db)
+
+
+@router.post("/{project_id}/chat")
+async def send_chat(project_id: int, payload: ChatSendRequest, db: Session = Depends(get_db)):
+    p = db.query(Project).filter(Project.id == project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="项目不存在")
+    content = (payload.content or "").strip()
+    if not content:
+        raise HTTPException(status_code=400, detail="输入内容不能为空")
+
+    db.add(ChatMessage(project_id=p.id, role="user", content=content, message_type="text"))
+    db.commit()
+
+    if payload.auto_parse_if_long and len(content) >= 60 and ("：" in content or ":" in content or "场景" in content or "\n" in content):
+        return await parse_script(
+            project_id=p.id,
+            payload=ScriptParseRequest(
+                script_text=content,
+                script_title=p.script_title,
+                model_config_id=payload.model_config_id,
+                clear_existing=True,
+            ),
+            db=db,
+        )
+
+    asset_count = db.query(Asset).filter(Asset.project_id == p.id).count()
+    shot_count = db.query(Shot).filter(Shot.project_id == p.id).count()
+    ctx = f"画风={p.selected_style or '未确认'}，比例={p.aspect_ratio}，资产数={asset_count}，分镜数={shot_count}"
+    llm_cfg = _get_default_model(db, "llm", payload.model_config_id)
+    try:
+        reply = await generate_chat_reply(content, ctx, llm_cfg)
+    except Exception as exc:
+        reply = f"调用大模型失败：{exc}。请检查「模型配置」中的接口地址与密钥。"
+
+    db.add(ChatMessage(project_id=p.id, role="assistant", content=reply, message_type="text"))
+    db.commit()
+    return get_project_detail(p.id, db)

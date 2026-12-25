@@ -1,0 +1,188 @@
+from datetime import datetime, timezone
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    create_engine,
+    event,
+)
+from sqlalchemy.orm import declarative_base, relationship, sessionmaker
+
+from .config import DATABASE_URL
+
+connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
+engine = create_engine(DATABASE_URL, connect_args=connect_args, future=True)
+
+if DATABASE_URL.startswith("sqlite"):
+    @event.listens_for(engine, "connect")
+    def _set_sqlite_pragma(dbapi_connection, _connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
+Base = declarative_base()
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(200), nullable=False)
+    script_title = Column(String(200), default="提词器大字稿")
+    raw_script = Column(Text, default="")
+    aspect_ratio = Column(String(20), default="9:16")
+    selected_style = Column(String(120), default="")
+    style_prompt = Column(Text, default="")
+    style_options_json = Column(Text, default="[]")
+    style_confirmed = Column(Boolean, default=False)
+    owner_name = Column(String(100), default="本地用户")
+    bgm_url = Column(String(500), default="")
+    created_at = Column(DateTime, default=now_utc)
+    updated_at = Column(DateTime, default=now_utc, onupdate=now_utc)
+
+    assets = relationship("Asset", back_populates="project", cascade="all, delete-orphan")
+    shots = relationship("Shot", back_populates="project", cascade="all, delete-orphan")
+    messages = relationship("ChatMessage", back_populates="project", cascade="all, delete-orphan")
+    exports = relationship("ExportJob", back_populates="project", cascade="all, delete-orphan")
+    canvas_meta = relationship("CanvasMeta", back_populates="project", uselist=False, cascade="all, delete-orphan")
+
+
+class Asset(Base):
+    __tablename__ = "assets"
+
+    id = Column(Integer, primary_key=True, index=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    # character | scene | prop | text | image | video | audio | script
+    asset_type = Column(String(40), nullable=False, index=True)
+    name = Column(String(200), nullable=False)
+    badge = Column(String(80), default="")
+    description = Column(Text, default="")
+    prompt = Column(Text, default="")
+    variants_json = Column(Text, default="[]")
+    image_url = Column(String(500), default="")
+    media_url = Column(String(500), default="")
+    # idle | pending | running | done | failed
+    status = Column(String(30), default="idle")
+    error_message = Column(Text, default="")
+    canvas_x = Column(Float, default=0.0)
+    canvas_y = Column(Float, default=0.0)
+    has_custom_pos = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=now_utc)
+    updated_at = Column(DateTime, default=now_utc, onupdate=now_utc)
+
+    project = relationship("Project", back_populates="assets")
+
+
+class Shot(Base):
+    __tablename__ = "shots"
+
+    id = Column(Integer, primary_key=True, index=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    order_index = Column(Integer, default=1, index=True)
+    title = Column(String(200), default="")
+    shot_type = Column(String(60), default="中景")
+    duration_sec = Column(Float, default=4.0)
+    dialogue = Column(Text, default="")
+    visual_prompt = Column(Text, default="")
+    camera_motion = Column(String(120), default="缓慢推近")
+    linked_asset_ids_json = Column(Text, default="[]")
+    image_url = Column(String(500), default="")
+    image_status = Column(String(30), default="idle")
+    video_url = Column(String(500), default="")
+    video_status = Column(String(30), default="idle")
+    audio_url = Column(String(500), default="")
+    audio_status = Column(String(30), default="idle")
+    audio_duration_sec = Column(Float, default=0.0)
+    error_message = Column(Text, default="")
+    canvas_x = Column(Float, default=0.0)
+    canvas_y = Column(Float, default=0.0)
+    has_custom_pos = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=now_utc)
+    updated_at = Column(DateTime, default=now_utc, onupdate=now_utc)
+
+    project = relationship("Project", back_populates="shots")
+
+
+class ModelConfig(Base):
+    __tablename__ = "model_configs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(120), nullable=False)
+    # llm | image | video | tts
+    capability = Column(String(30), nullable=False, index=True)
+    # demo | openai_compatible | edge_tts | musetalk_local
+    provider_type = Column(String(40), default="openai_compatible")
+    base_url = Column(String(400), default="")
+    api_key = Column(String(400), default="")
+    model_name = Column(String(160), default="")
+    extra_json = Column(Text, default="{}")
+    is_default = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=now_utc)
+    updated_at = Column(DateTime, default=now_utc, onupdate=now_utc)
+
+
+class ChatMessage(Base):
+    __tablename__ = "chat_messages"
+
+    id = Column(Integer, primary_key=True, index=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    role = Column(String(20), default="assistant")
+    content = Column(Text, default="")
+    message_type = Column(String(40), default="text")
+    meta_json = Column(Text, default="{}")
+    created_at = Column(DateTime, default=now_utc)
+
+    project = relationship("Project", back_populates="messages")
+
+
+class ExportJob(Base):
+    __tablename__ = "export_jobs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    status = Column(String(30), default="pending")
+    output_url = Column(String(500), default="")
+    srt_url = Column(String(500), default="")
+    resolution = Column(String(30), default="1080x1920")
+    burn_subtitles = Column(Boolean, default=True)
+    transition = Column(String(30), default="none")
+    bgm_volume = Column(Float, default=0.18)
+    duration_sec = Column(Float, default=0.0)
+    log = Column(Text, default="")
+    error_message = Column(Text, default="")
+    created_at = Column(DateTime, default=now_utc)
+
+    project = relationship("Project", back_populates="exports")
+
+
+class CanvasMeta(Base):
+    __tablename__ = "canvas_meta"
+
+    id = Column(Integer, primary_key=True, index=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), unique=True, nullable=False)
+    node_positions_json = Column(Text, default="{}")
+    updated_at = Column(DateTime, default=now_utc, onupdate=now_utc)
+
+    project = relationship("Project", back_populates="canvas_meta")
+
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def init_db():
+    Base.metadata.create_all(bind=engine)

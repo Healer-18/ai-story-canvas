@@ -1,0 +1,121 @@
+export interface StyleOption {
+  name: string
+  description: string
+  prompt: string
+}
+
+export interface Project {
+  id: number
+  name: string
+  script_title: string
+  raw_script: string
+  aspect_ratio: string
+  selected_style: string
+  style_prompt: string
+  style_options: StyleOption[]
+  style_confirmed: boolean
+  owner_name: string
+  bgm_url: string
+  created_at: string
+  updated_at: string
+}
+
+export type AssetType = 'character' | 'scene' | 'prop' | 'text' | 'image' | 'video' | 'audio' | 'script'
+
+export interface Asset {
+  id: number
+  project_id: number
+  asset_type: AssetType
+  name: string
+  badge: string
+  description: string
+  prompt: string
+  variants: string[]
+  image_url: string
+  media_url: string
+  status: 'idle' | 'pending' | 'running' | 'done' | 'failed'
+  error_message: string
+  canvas_x: number
+  canvas_y: number
+  has_custom_pos: boolean
+}
+
+export interface Shot {
+  id: number
+  project_id: number
+  order_index: number
+  title: string
+  shot_type: string
+  duration_sec: number
+  dialogue: string
+  visual_prompt: string
+  camera_motion: string
+  linked_asset_ids: number[]
+  image_url: string
+  image_status: 'idle' | 'running' | 'done' | 'failed'
+  video_url: string
+  video_status: 'idle' | 'running' | 'done' | 'failed'
+  audio_url: string
+  audio_status: 'idle' | 'running' | 'done' | 'failed'
+  audio_duration_sec: number
+  error_message: string
+}
+
+export type ModelCapability = 'llm' | 'image' | 'video' | 'tts'
+
+export interface ModelConfig {
+  id: number
+  name: string
+  capability: ModelCapability
+  provider_type: 'demo' | 'openai_compatible' | 'edge_tts' | 'musetalk_local'
+  base_url: string
+  has_api_key: boolean
+  api_key_masked: string
+  model_name: string
+  extra: Record<string, any>
+  is_default: boolean
+}
+
+export interface ModelPreset {
+  label: string
+  capability: ModelCapability
+  provider_type: 'demo' | 'openai_compatible' | 'edge_tts' | 'musetalk_local'
+  base_url: string
+  model_name: string
+}
+
+export interface ChatMessage {
+  id: number
+  project_id: number
+  role: 'user' | 'assistant' | 'system'
+  content: string
+  message_type: 'text' | 'style_picker' | 'style_confirmed' | 'extraction_summary'
+  meta: Record<string, any>
+  created_at: string
+}
+
+export interface ExportJob {
+  id: number
+  project_id: number
+  status: 'pending' | 'running' | 'done' | 'failed'
+  output_url: string
+  srt_url: string
+  resolution: string
+  burn_subtitles: boolean
+  transition: string
+  bgm_volume: number
+  duration_sec: number
+  log: string
+  error_message: string
+  created_at: string
+}
+
+export interface ProjectDetail {
+  project: Project
+  assets: Asset[]
+  shots: Shot[]
+  messages: ChatMessage[]
+  exports: ExportJob[]
+}
+
+export type ActiveView = 'assets' | 'canvas' | 'storyboard' | 'studio' | 'editor'

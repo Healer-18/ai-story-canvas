@@ -1,0 +1,766 @@
+import asyncio
+import json
+import uuid
+from pathlib import Path
+from typing import Any, Dict, Optional, Set, Tuple
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from sqlalchemy.orm import Session
+
+from ..config import (
+    ALLOWED_AUDIO_EXTS,
+    ALLOWED_IMAGE_EXTS,
+    ALLOWED_VIDEO_EXTS,
+    MAX_UPLOAD_MB,
+    STORAGE_DIR,
+    cleanup_media_files,
+)
+from ..db import Asset, ModelConfig, Project, Shot, get_db
+from ..musetalk_runner import check_musetalk_status, run_musetalk_lipsync
+from ..providers import (
+    generate_image_with_model,
+    generate_tts_with_model,
+    generate_video_with_model,
+)
+from ..schemas import (
+    AssetCreate,
+    AssetGenerateRequest,
+    AssetUpdate,
+    BatchGenerateRequest,
+    ShotCreate,
+    ShotLipsyncRequest,
+    ShotReorderRequest,
+    ShotUpdate,
+    StudioGenerateRequest,
+    StudioLipsyncRequest,
+)
+from ..serializers import serialize_asset, serialize_shot
+
+router = APIRouter(prefix="/api", tags=["assets-shots-studio"])
+
+
+def _pick_model(db: Session, capability: str, model_config_id: Optional[int] = None) -> Optional[ModelConfig]:
+    if model_config_id:
+        cfg = db.query(ModelConfig).filter(ModelConfig.id == model_config_id).first()
+        if cfg:
+            return cfg
+    cfg = (
+        db.query(ModelConfig)
+        .filter(ModelConfig.capability == capability, ModelConfig.is_default.is_(True))
+        .first()
+    )
+    return cfg or db.query(ModelConfig).filter(ModelConfig.capability == capability).first()
+
+
+def _get_musetalk_runtime_config(db: Session) -> Tuple[str, Dict[str, Any]]:
+    """读取用户在模型配置中设置的 MuseTalk 路径与默认推理参数。"""
+    cfg = db.query(ModelConfig).filter(ModelConfig.provider_type == "musetalk_local").first()
+    if not cfg:
+        return "", {}
+    try:
+        extra = json.loads(cfg.extra_json or "{}")
+        if not isinstance(extra, dict):
+            extra = {}
+    except Exception:
+        extra = {}
+    return (cfg.base_url or "").strip(), extra
+
+
+async def _save_upload_file(
+    file: UploadFile,
+    subdir: str,
+    prefix: str,
+    allowed_exts: Set[str],
+    default_ext: str,
+) -> Tuple[str, str]:
+    """安全流式保存上传文件：校验后缀白名单与体积上限，避免内存溢出和脚本注入。"""
+    ext = Path(file.filename or default_ext).suffix.lower() or default_ext
+    if ext not in allowed_exts:
+        allow_str = " / ".join(sorted(allowed_exts))
+        raise HTTPException(status_code=400, detail=f"不支持的文件格式「{ext}」，仅支持：{allow_str}")
+
+    filename = f"{prefix}_{uuid.uuid4().hex[:12]}{ext}"
+    out_path = STORAGE_DIR / subdir / filename
+    max_bytes = MAX_UPLOAD_MB * 1024 * 1024
+    total = 0
+
+    try:
+        with out_path.open("wb") as fp:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_bytes:
+                    raise HTTPException(status_code=413, detail=f"文件超过大小限制（最大 {MAX_UPLOAD_MB} MB）")
+                fp.write(chunk)
+    except HTTPException:
+        out_path.unlink(missing_ok=True)
+        raise
+    except Exception as exc:
+        out_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=f"保存上传文件失败：{exc}")
+
+    return f"/media/{subdir}/{filename}", file.filename or filename
+
+
+def _is_url_still_referenced(db: Session, url: str) -> bool:
+    if not url:
+        return False
+    if db.query(Asset).filter((Asset.image_url == url) | (Asset.media_url == url)).first():
+        return True
+    if db.query(Shot).filter((Shot.image_url == url) | (Shot.video_url == url) | (Shot.audio_url == url)).first():
+        return True
+    if db.query(Project).filter(Project.bgm_url == url).first():
+        return True
+    return False
+
+
+def _cleanup_unreferenced_urls(db: Session, urls: list[str]) -> None:
+    to_remove = [u for u in set(urls) if u and not _is_url_still_referenced(db, u)]
+    cleanup_media_files(to_remove)
+
+
+@router.post("/projects/{project_id}/assets")
+def create_asset(project_id: int, payload: AssetCreate, db: Session = Depends(get_db)):
+    p = db.query(Project).filter(Project.id == project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="项目不存在")
+    variants = payload.variants or ["默认形象"]
+    a = Asset(
+        project_id=project_id,
+        asset_type=payload.asset_type,
+        name=payload.name.strip() or "未命名资产",
+        badge=payload.badge or f"共{len(variants)}个形象",
+        description=payload.description,
+        prompt=payload.prompt,
+        variants_json=json.dumps(variants, ensure_ascii=False),
+        status="idle",
+    )
+    db.add(a)
+    db.commit()
+    db.refresh(a)
+    return serialize_asset(a)
+
+
+@router.patch("/assets/{asset_id}")
+def update_asset(asset_id: int, payload: AssetUpdate, db: Session = Depends(get_db)):
+    a = db.query(Asset).filter(Asset.id == asset_id).first()
+    if not a:
+        raise HTTPException(status_code=404, detail="资产不存在")
+    data = payload.model_dump(exclude_unset=True)
+    if "variants" in data:
+        a.variants_json = json.dumps(data.pop("variants") or [], ensure_ascii=False)
+    if "canvas_x" in data or "canvas_y" in data:
+        a.has_custom_pos = True
+    for k, v in data.items():
+        setattr(a, k, v)
+    db.commit()
+    db.refresh(a)
+    return serialize_asset(a)
+
+
+@router.delete("/assets/{asset_id}")
+def delete_asset(asset_id: int, db: Session = Depends(get_db)):
+    a = db.query(Asset).filter(Asset.id == asset_id).first()
+    if not a:
+        raise HTTPException(status_code=404, detail="资产不存在")
+    old_urls = [a.image_url, a.media_url]
+    db.delete(a)
+    db.commit()
+    _cleanup_unreferenced_urls(db, old_urls)
+    return {"ok": True}
+
+
+@router.post("/projects/{project_id}/upload-image")
+async def upload_reference_image(project_id: int, file: UploadFile = File(...), db: Session = Depends(get_db)):
+    p = db.query(Project).filter(Project.id == project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="项目不存在")
+    url, orig_name = await _save_upload_file(file, "images", "upload", ALLOWED_IMAGE_EXTS, ".png")
+    return {"url": url, "filename": orig_name}
+
+
+@router.post("/assets/{asset_id}/upload-image")
+async def upload_asset_image(asset_id: int, file: UploadFile = File(...), db: Session = Depends(get_db)):
+    a = db.query(Asset).filter(Asset.id == asset_id).first()
+    if not a:
+        raise HTTPException(status_code=404, detail="资产不存在")
+    old_url = a.image_url
+    url, _ = await _save_upload_file(file, "images", "asset", ALLOWED_IMAGE_EXTS, ".png")
+    a.image_url = url
+    a.status = "done"
+    a.error_message = ""
+    db.commit()
+    db.refresh(a)
+    if old_url and old_url != url:
+        _cleanup_unreferenced_urls(db, [old_url])
+    return serialize_asset(a)
+
+
+@router.post("/assets/{asset_id}/generate")
+async def generate_asset(
+    asset_id: int,
+    payload: AssetGenerateRequest = AssetGenerateRequest(),
+    db: Session = Depends(get_db),
+):
+    a = db.query(Asset).filter(Asset.id == asset_id).first()
+    if not a:
+        raise HTTPException(status_code=404, detail="资产不存在")
+    p = db.query(Project).filter(Project.id == a.project_id).first()
+
+    prompt = (payload.prompt_override or a.prompt or a.description or a.name).strip()
+    mode = payload.mode or ("text_to_video" if a.asset_type == "video" else "text_to_image")
+    a.status = "running"
+    a.error_message = ""
+    db.commit()
+
+    try:
+        if mode in ("text_to_video", "image_to_video"):
+            vid_cfg = _pick_model(db, "video", payload.model_config_id)
+            ref_img = payload.ref_image_url or a.image_url
+            url = await generate_video_with_model(
+                prompt=prompt,
+                image_rel_url=ref_img,
+                duration_sec=payload.duration_sec or 4.0,
+                style_prompt=p.style_prompt if p else "",
+                aspect_ratio=p.aspect_ratio if p else "9:16",
+                model_cfg=vid_cfg,
+                mode=mode,
+                title=a.name,
+            )
+            a.media_url = url
+        else:
+            img_cfg = _pick_model(db, "image", payload.model_config_id)
+            ref_img = (payload.ref_image_url or a.image_url) if mode == "image_to_image" else ""
+            url = await generate_image_with_model(
+                prompt=prompt,
+                title=a.name,
+                subtitle=a.description,
+                badge=a.badge or a.asset_type,
+                style_name=p.selected_style if p else "",
+                style_prompt=p.style_prompt if p else "",
+                aspect_ratio=p.aspect_ratio if p else "9:16",
+                model_cfg=img_cfg,
+                ref_image_rel_url=ref_img,
+            )
+            a.image_url = url
+        a.prompt = prompt
+        a.status = "done"
+    except Exception as exc:
+        a.status = "failed"
+        a.error_message = str(exc)
+        db.commit()
+        raise HTTPException(status_code=500, detail=f"生成失败：{exc}")
+
+    db.commit()
+    db.refresh(a)
+    return serialize_asset(a)
+
+
+@router.post("/projects/{project_id}/shots")
+def create_shot(project_id: int, payload: ShotCreate, db: Session = Depends(get_db)):
+    p = db.query(Project).filter(Project.id == project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="项目不存在")
+    max_order = db.query(Shot).filter(Shot.project_id == project_id).count()
+    s = Shot(
+        project_id=project_id,
+        order_index=max_order + 1,
+        title=payload.title or f"分镜 {max_order + 1:02d}",
+        shot_type=payload.shot_type,
+        duration_sec=payload.duration_sec,
+        dialogue=payload.dialogue,
+        visual_prompt=payload.visual_prompt,
+        camera_motion=payload.camera_motion,
+        linked_asset_ids_json=json.dumps(payload.linked_asset_ids, ensure_ascii=False),
+    )
+    db.add(s)
+    db.commit()
+    db.refresh(s)
+    return serialize_shot(s)
+
+
+@router.patch("/shots/{shot_id}")
+def update_shot(shot_id: int, payload: ShotUpdate, db: Session = Depends(get_db)):
+    s = db.query(Shot).filter(Shot.id == shot_id).first()
+    if not s:
+        raise HTTPException(status_code=404, detail="分镜不存在")
+    data = payload.model_dump(exclude_unset=True)
+    if "linked_asset_ids" in data:
+        s.linked_asset_ids_json = json.dumps(data.pop("linked_asset_ids") or [], ensure_ascii=False)
+    for k, v in data.items():
+        setattr(s, k, v)
+    db.commit()
+    db.refresh(s)
+    return serialize_shot(s)
+
+
+@router.delete("/shots/{shot_id}")
+def delete_shot(shot_id: int, db: Session = Depends(get_db)):
+    s = db.query(Shot).filter(Shot.id == shot_id).first()
+    if not s:
+        raise HTTPException(status_code=404, detail="分镜不存在")
+    old_urls = [s.image_url, s.video_url, s.audio_url]
+    db.delete(s)
+    db.commit()
+    _cleanup_unreferenced_urls(db, old_urls)
+    return {"ok": True}
+
+
+@router.post("/projects/{project_id}/shots/reorder")
+def reorder_shots(project_id: int, payload: ShotReorderRequest, db: Session = Depends(get_db)):
+    for idx, sid in enumerate(payload.shot_ids, start=1):
+        s = db.query(Shot).filter(Shot.id == sid, Shot.project_id == project_id).first()
+        if s:
+            s.order_index = idx
+    db.commit()
+    shots = db.query(Shot).filter(Shot.project_id == project_id).order_by(Shot.order_index.asc()).all()
+    return [serialize_shot(sh) for sh in shots]
+
+
+@router.post("/shots/{shot_id}/generate-image")
+async def generate_shot_image(
+    shot_id: int,
+    payload: AssetGenerateRequest = AssetGenerateRequest(),
+    db: Session = Depends(get_db),
+):
+    s = db.query(Shot).filter(Shot.id == shot_id).first()
+    if not s:
+        raise HTTPException(status_code=404, detail="分镜不存在")
+    p = db.query(Project).filter(Project.id == s.project_id).first()
+    img_cfg = _pick_model(db, "image", payload.model_config_id)
+    s.image_status = "running"
+    s.error_message = ""
+    db.commit()
+
+    ref_img = payload.ref_image_url or ""
+    if payload.mode == "image_to_image" and not ref_img:
+        linked_ids = json.loads(s.linked_asset_ids_json or "[]")
+        if linked_ids:
+            ref_asset = db.query(Asset).filter(Asset.id.in_(linked_ids), Asset.image_url != "").first()
+            if ref_asset:
+                ref_img = ref_asset.image_url
+
+    try:
+        url = await generate_image_with_model(
+            prompt=payload.prompt_override or s.visual_prompt or s.dialogue or s.title,
+            title=s.title,
+            subtitle=s.dialogue,
+            badge=s.shot_type,
+            style_name=p.selected_style if p else "",
+            style_prompt=p.style_prompt if p else "",
+            aspect_ratio=p.aspect_ratio if p else "9:16",
+            model_cfg=img_cfg,
+            ref_image_rel_url=ref_img,
+        )
+        s.image_url = url
+        s.image_status = "done"
+    except Exception as exc:
+        s.image_status = "failed"
+        s.error_message = str(exc)
+        db.commit()
+        raise HTTPException(status_code=500, detail=f"生成分镜图失败：{exc}")
+    db.commit()
+    db.refresh(s)
+    return serialize_shot(s)
+
+
+@router.post("/shots/{shot_id}/generate-video")
+async def generate_shot_video(
+    shot_id: int,
+    payload: AssetGenerateRequest = AssetGenerateRequest(),
+    db: Session = Depends(get_db),
+):
+    s = db.query(Shot).filter(Shot.id == shot_id).first()
+    if not s:
+        raise HTTPException(status_code=404, detail="分镜不存在")
+    p = db.query(Project).filter(Project.id == s.project_id).first()
+    vid_cfg = _pick_model(db, "video", payload.model_config_id)
+    img_cfg = _pick_model(db, "image", None)
+    s.video_status = "running"
+    s.error_message = ""
+    db.commit()
+
+    mode = payload.mode or ("image_to_video" if (payload.ref_image_url or s.image_url) else "text_to_video")
+    src_img = payload.ref_image_url or s.image_url
+
+    try:
+        if mode == "image_to_video" and not src_img:
+            src_img = await generate_image_with_model(
+                prompt=s.visual_prompt or s.dialogue or s.title,
+                title=s.title,
+                subtitle=s.dialogue,
+                badge=s.shot_type,
+                style_name=p.selected_style if p else "",
+                style_prompt=p.style_prompt if p else "",
+                aspect_ratio=p.aspect_ratio if p else "9:16",
+                model_cfg=img_cfg,
+            )
+            s.image_url = src_img
+            s.image_status = "done"
+
+        url = await generate_video_with_model(
+            prompt=payload.prompt_override or s.visual_prompt or s.dialogue or s.title,
+            image_rel_url=src_img,
+            duration_sec=payload.duration_sec or s.duration_sec or 4.0,
+            style_prompt=p.style_prompt if p else "",
+            aspect_ratio=p.aspect_ratio if p else "9:16",
+            model_cfg=vid_cfg,
+            mode=mode,
+            title=s.title,
+        )
+        s.video_url = url
+        s.video_status = "done"
+    except Exception as exc:
+        s.video_status = "failed"
+        s.error_message = str(exc)
+        db.commit()
+        raise HTTPException(status_code=500, detail=f"生成分镜视频失败：{exc}")
+    db.commit()
+    db.refresh(s)
+    return serialize_shot(s)
+
+
+@router.post("/shots/{shot_id}/generate-audio")
+async def generate_shot_audio(
+    shot_id: int,
+    payload: AssetGenerateRequest = AssetGenerateRequest(),
+    db: Session = Depends(get_db),
+):
+    s = db.query(Shot).filter(Shot.id == shot_id).first()
+    if not s:
+        raise HTTPException(status_code=404, detail="分镜不存在")
+    tts_cfg = _pick_model(db, "tts", payload.model_config_id)
+    s.audio_status = "running"
+    s.error_message = ""
+    db.commit()
+    try:
+        url, dur = await generate_tts_with_model(
+            text=s.dialogue or s.title,
+            model_cfg=tts_cfg,
+            fallback_duration=s.duration_sec or 3.5,
+        )
+        s.audio_url = url
+        s.audio_duration_sec = round(dur, 2)
+        s.audio_status = "done"
+    except Exception as exc:
+        s.audio_status = "failed"
+        s.error_message = str(exc)
+        db.commit()
+        raise HTTPException(status_code=500, detail=f"生成配音失败：{exc}")
+    db.commit()
+    db.refresh(s)
+    return serialize_shot(s)
+
+
+@router.post("/projects/{project_id}/batch-generate")
+async def batch_generate(
+    project_id: int,
+    payload: BatchGenerateRequest,
+    db: Session = Depends(get_db),
+):
+    p = db.query(Project).filter(Project.id == project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="项目不存在")
+
+    ok_count = 0
+    fail_count = 0
+    errors = []
+
+    def _err_text(exc: Exception) -> str:
+        return str(exc.detail) if isinstance(exc, HTTPException) else str(exc)
+
+    if payload.target in ("assets", "failed"):
+        q = db.query(Asset).filter(
+            Asset.project_id == project_id,
+            Asset.asset_type.in_(payload.asset_types),
+        )
+        if payload.target == "failed":
+            q = q.filter(Asset.status == "failed")
+        elif payload.only_missing:
+            q = q.filter(Asset.image_url == "")
+        for a in q.all():
+            try:
+                await generate_asset(a.id, AssetGenerateRequest(model_config_id=payload.model_config_id), db)
+                ok_count += 1
+            except Exception as exc:
+                fail_count += 1
+                errors.append(f"{a.name}: {_err_text(exc)}")
+
+    elif payload.target == "shots_image":
+        shots = db.query(Shot).filter(Shot.project_id == project_id).order_by(Shot.order_index.asc()).all()
+        for s in shots:
+            if payload.only_missing and s.image_url:
+                continue
+            try:
+                await generate_shot_image(s.id, AssetGenerateRequest(model_config_id=payload.model_config_id), db)
+                ok_count += 1
+            except Exception as exc:
+                fail_count += 1
+                errors.append(f"{s.title}: {_err_text(exc)}")
+
+    elif payload.target == "shots_video":
+        shots = db.query(Shot).filter(Shot.project_id == project_id).order_by(Shot.order_index.asc()).all()
+        for s in shots:
+            if payload.only_missing and s.video_url:
+                continue
+            try:
+                await generate_shot_video(s.id, AssetGenerateRequest(model_config_id=payload.model_config_id), db)
+                ok_count += 1
+            except Exception as exc:
+                fail_count += 1
+                errors.append(f"{s.title}: {_err_text(exc)}")
+
+    elif payload.target == "shots_audio":
+        shots = db.query(Shot).filter(Shot.project_id == project_id).order_by(Shot.order_index.asc()).all()
+        for s in shots:
+            if payload.only_missing and s.audio_url:
+                continue
+            try:
+                await generate_shot_audio(s.id, AssetGenerateRequest(model_config_id=payload.model_config_id), db)
+                ok_count += 1
+            except Exception as exc:
+                fail_count += 1
+                errors.append(f"{s.title}: {_err_text(exc)}")
+
+    return {"ok_count": ok_count, "fail_count": fail_count, "errors": errors[:5]}
+
+
+@router.post("/studio/generate")
+async def studio_generate(payload: StudioGenerateRequest, db: Session = Depends(get_db)):
+    """独立创作台接口：支持任意模型做文生图 / 图生图 / 文生视频 / 图生视频，并一键存入资产库和画布。"""
+    p = db.query(Project).filter(Project.id == payload.project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="项目不存在")
+
+    style_name = p.selected_style if payload.use_project_style else ""
+    style_prompt = p.style_prompt if payload.use_project_style else ""
+
+    if payload.mode in ("text_to_video", "image_to_video"):
+        vid_cfg = _pick_model(db, "video", payload.model_config_id)
+        if payload.mode == "image_to_video" and not payload.ref_image_url:
+            raise HTTPException(status_code=400, detail="图生视频模式请先上传或选择一张参考首帧图")
+        try:
+            url = await generate_video_with_model(
+                prompt=payload.prompt,
+                image_rel_url=payload.ref_image_url,
+                duration_sec=payload.duration_sec or 4.0,
+                style_prompt=style_prompt,
+                aspect_ratio=payload.aspect_ratio or p.aspect_ratio,
+                model_cfg=vid_cfg,
+                mode=payload.mode,
+                title=payload.title or "自由生成视频",
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"视频生成失败：{exc}")
+
+        saved_asset = None
+        if payload.save_to_assets:
+            a = Asset(
+                project_id=p.id,
+                asset_type="video",
+                name=payload.title.strip() or ("图生视频" if payload.mode == "image_to_video" else "文生视频"),
+                badge="图生视频" if payload.mode == "image_to_video" else "文生视频",
+                description=f"使用模型：{vid_cfg.name if vid_cfg else '演示引擎'}",
+                prompt=payload.prompt,
+                image_url=payload.ref_image_url,
+                media_url=url,
+                status="done",
+            )
+            db.add(a)
+            db.commit()
+            db.refresh(a)
+            saved_asset = serialize_asset(a)
+
+        return {"kind": "video", "url": url, "asset": saved_asset, "model_used": vid_cfg.name if vid_cfg else "演示引擎"}
+
+    img_cfg = _pick_model(db, "image", payload.model_config_id)
+    if payload.mode == "image_to_image" and not payload.ref_image_url:
+        raise HTTPException(status_code=400, detail="图生图模式请先上传或选择一张参考图")
+    try:
+        url = await generate_image_with_model(
+            prompt=payload.prompt,
+            title=payload.title or ("图生图" if payload.mode == "image_to_image" else "文生图"),
+            subtitle=payload.prompt[:60],
+            badge="图生图" if payload.mode == "image_to_image" else "文生图",
+            style_name=style_name,
+            style_prompt=style_prompt,
+            aspect_ratio=payload.aspect_ratio or p.aspect_ratio,
+            model_cfg=img_cfg,
+            ref_image_rel_url=payload.ref_image_url if payload.mode == "image_to_image" else "",
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"图片生成失败：{exc}")
+
+    saved_asset = None
+    if payload.save_to_assets:
+        a = Asset(
+            project_id=p.id,
+            asset_type="image",
+            name=payload.title.strip() or ("图生图" if payload.mode == "image_to_image" else "文生图"),
+            badge="图生图" if payload.mode == "image_to_image" else "文生图",
+            description=f"使用模型：{img_cfg.name if img_cfg else '演示引擎'}",
+            prompt=payload.prompt,
+            image_url=url,
+            status="done",
+        )
+        db.add(a)
+        db.commit()
+        db.refresh(a)
+        saved_asset = serialize_asset(a)
+
+    return {"kind": "image", "url": url, "asset": saved_asset, "model_used": img_cfg.name if img_cfg else "演示引擎"}
+
+
+@router.get("/musetalk/status")
+def musetalk_status(db: Session = Depends(get_db)):
+    root_override, _ = _get_musetalk_runtime_config(db)
+    return check_musetalk_status(root_override)
+
+
+@router.post("/projects/{project_id}/upload-audio")
+async def upload_audio_file(project_id: int, file: UploadFile = File(...), db: Session = Depends(get_db)):
+    p = db.query(Project).filter(Project.id == project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="项目不存在")
+    url, orig_name = await _save_upload_file(file, "audio", "upload_aud", ALLOWED_AUDIO_EXTS, ".mp3")
+    return {"url": url, "filename": orig_name}
+
+
+@router.post("/projects/{project_id}/upload-video")
+async def upload_video_file(project_id: int, file: UploadFile = File(...), db: Session = Depends(get_db)):
+    p = db.query(Project).filter(Project.id == project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="项目不存在")
+    url, orig_name = await _save_upload_file(file, "videos", "upload_vid", ALLOWED_VIDEO_EXTS, ".mp4")
+    return {"url": url, "filename": orig_name}
+
+
+@router.post("/shots/{shot_id}/lipsync")
+async def shot_lipsync(
+    shot_id: int,
+    payload: ShotLipsyncRequest = ShotLipsyncRequest(),
+    db: Session = Depends(get_db),
+):
+    s = db.query(Shot).filter(Shot.id == shot_id).first()
+    if not s:
+        raise HTTPException(status_code=404, detail="分镜不存在")
+    p = db.query(Project).filter(Project.id == s.project_id).first()
+
+    root_override, mt_extra = _get_musetalk_runtime_config(db)
+    fps = int(payload.fps or mt_extra.get("fps") or 25)
+    batch_size = int(payload.batch_size or mt_extra.get("batch_size") or 8)
+    use_float16 = bool(mt_extra.get("use_float16", True))
+
+    s.video_status = "running"
+    s.error_message = ""
+    db.commit()
+
+    try:
+        visual_url = s.video_url or s.image_url
+        if not visual_url:
+            img_cfg = _pick_model(db, "image", None)
+            visual_url = await generate_image_with_model(
+                prompt=s.visual_prompt or s.dialogue or s.title,
+                title=s.title,
+                subtitle=s.dialogue,
+                badge=s.shot_type,
+                style_name=p.selected_style if p else "",
+                style_prompt=p.style_prompt if p else "",
+                aspect_ratio=p.aspect_ratio if p else "9:16",
+                model_cfg=img_cfg,
+            )
+            s.image_url = visual_url
+            s.image_status = "done"
+
+        audio_url = s.audio_url
+        if not audio_url:
+            tts_cfg = _pick_model(db, "tts", payload.tts_model_config_id)
+            audio_url, dur = await generate_tts_with_model(
+                text=s.dialogue or s.title,
+                model_cfg=tts_cfg,
+                fallback_duration=s.duration_sec or 3.5,
+            )
+            s.audio_url = audio_url
+            s.audio_duration_sec = round(dur, 2)
+            s.audio_status = "done"
+
+        out_url, _ = await asyncio.to_thread(
+            run_musetalk_lipsync,
+            visual_url,
+            audio_url,
+            fps,
+            batch_size,
+            use_float16,
+            root_override,
+        )
+        s.video_url = out_url
+        s.video_status = "done"
+    except Exception as exc:
+        s.video_status = "failed"
+        s.error_message = str(exc)
+        db.commit()
+        raise HTTPException(status_code=500, detail=f"MuseTalk 对口型失败：{exc}")
+
+    db.commit()
+    db.refresh(s)
+    return serialize_shot(s)
+
+
+@router.post("/studio/lipsync")
+async def studio_lipsync(payload: StudioLipsyncRequest, db: Session = Depends(get_db)):
+    p = db.query(Project).filter(Project.id == payload.project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="项目不存在")
+    if not payload.visual_url:
+        raise HTTPException(status_code=400, detail="请先上传或选择一张人物图片或视频")
+
+    root_override, mt_extra = _get_musetalk_runtime_config(db)
+    fps = int(payload.fps or mt_extra.get("fps") or 25)
+    batch_size = int(payload.batch_size or mt_extra.get("batch_size") or 8)
+    use_float16 = bool(mt_extra.get("use_float16", True))
+
+    audio_url = payload.audio_url
+    if not audio_url:
+        if not payload.dialogue_text.strip():
+            raise HTTPException(status_code=400, detail="请上传驱动音频，或输入要合成配音的口播台词")
+        tts_cfg = _pick_model(db, "tts", payload.tts_model_config_id)
+        audio_url, _ = await generate_tts_with_model(
+            text=payload.dialogue_text.strip(),
+            model_cfg=tts_cfg,
+            fallback_duration=4.0,
+        )
+
+    try:
+        out_url, log_msg = await asyncio.to_thread(
+            run_musetalk_lipsync,
+            payload.visual_url,
+            audio_url,
+            fps,
+            batch_size,
+            use_float16,
+            root_override,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"MuseTalk 对口型失败：{exc}")
+
+    saved_asset = None
+    if payload.save_to_assets:
+        a = Asset(
+            project_id=p.id,
+            asset_type="video",
+            name=payload.title.strip() or "MuseTalk 对口型视频",
+            badge="MuseTalk 对口型",
+            description=log_msg,
+            prompt=payload.dialogue_text or "音频驱动对口型",
+            image_url=payload.visual_url if payload.visual_url.endswith((".png", ".jpg", ".jpeg", ".webp")) else "",
+            media_url=out_url,
+            status="done",
+        )
+        db.add(a)
+        db.commit()
+        db.refresh(a)
+        saved_asset = serialize_asset(a)
+
+    return {"kind": "video", "url": out_url, "asset": saved_asset, "model_used": "本地 MuseTalk v1.5"}

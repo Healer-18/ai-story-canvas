@@ -1,0 +1,168 @@
+import type { Asset, ExportJob, ModelConfig, ModelPreset, Project, ProjectDetail, Shot } from './types'
+
+async function req<T>(url: string, options?: RequestInit): Promise<T> {
+  const slow = options?.method === 'POST' && /generate|lipsync|export/.test(url)
+  if (slow) window.dispatchEvent(new CustomEvent('job', { detail: 1 }))
+  let res: Response
+  try {
+    res = await fetch(url, {
+      headers: options?.body instanceof FormData ? undefined : { 'Content-Type': 'application/json', ...(options?.headers || {}) },
+      ...options,
+    })
+  } catch {
+    throw new Error(slow ? '等待时间太长，页面断开了。后台可能还在生成，过几分钟刷新看看，先别重复点。' : '连不上软件后台，请重新双击启动文件。')
+  } finally {
+    if (slow) window.dispatchEvent(new CustomEvent('job', { detail: -1 }))
+  }
+  if (!res.ok) {
+    let detail = `请求失败 (${res.status})`
+    try {
+      const data = await res.json()
+      if (data?.detail) detail = String(data.detail)
+    } catch {
+      // 忽略解析异常
+    }
+    throw new Error(detail)
+  }
+  return res.json()
+}
+
+export const api = {
+  // 项目与剧本
+  listProjects: () => req<Project[]>('/api/projects'),
+  createProject: (payload: { name: string; script_title?: string; aspect_ratio?: string }) =>
+    req<Project>('/api/projects', { method: 'POST', body: JSON.stringify(payload) }),
+  getProjectDetail: (id: number) => req<ProjectDetail>(`/api/projects/${id}`),
+  updateProject: (id: number, payload: Partial<Project>) =>
+    req<Project>(`/api/projects/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteProject: (id: number) => req<{ ok: boolean }>(`/api/projects/${id}`, { method: 'DELETE' }),
+  uploadScript: (id: number, file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return req<{ project: Project; char_count: number }>(`/api/projects/${id}/upload-script`, { method: 'POST', body: fd })
+  },
+  uploadBgm: (id: number, file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return req<{ bgm_url: string; project: Project }>(`/api/projects/${id}/upload-bgm`, { method: 'POST', body: fd })
+  },
+  uploadImage: (projectId: number, file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return req<{ url: string; filename: string }>(`/api/projects/${projectId}/upload-image`, { method: 'POST', body: fd })
+  },
+  uploadAudio: (projectId: number, file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return req<{ url: string; filename: string }>(`/api/projects/${projectId}/upload-audio`, { method: 'POST', body: fd })
+  },
+  uploadVideo: (projectId: number, file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return req<{ url: string; filename: string }>(`/api/projects/${projectId}/upload-video`, { method: 'POST', body: fd })
+  },
+  parseScript: (id: number, payload: { script_text?: string; script_title?: string; model_config_id?: number | null }) =>
+    req<ProjectDetail>(`/api/projects/${id}/parse-script`, { method: 'POST', body: JSON.stringify(payload) }),
+  confirmStyle: (id: number, payload: { style_name: string; style_prompt?: string; aspect_ratio?: string }) =>
+    req<ProjectDetail>(`/api/projects/${id}/confirm-style`, { method: 'POST', body: JSON.stringify(payload) }),
+  sendChat: (id: number, payload: { content: string; model_config_id?: number | null }) =>
+    req<ProjectDetail>(`/api/projects/${id}/chat`, { method: 'POST', body: JSON.stringify(payload) }),
+
+  // 资产
+  createAsset: (projectId: number, payload: Partial<Asset>) =>
+    req<Asset>(`/api/projects/${projectId}/assets`, { method: 'POST', body: JSON.stringify(payload) }),
+  updateAsset: (id: number, payload: Partial<Asset>) =>
+    req<Asset>(`/api/assets/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteAsset: (id: number) => req<{ ok: boolean }>(`/api/assets/${id}`, { method: 'DELETE' }),
+  uploadAssetImage: (id: number, file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return req<Asset>(`/api/assets/${id}/upload-image`, { method: 'POST', body: fd })
+  },
+  generateAsset: (
+    id: number,
+    payload: { model_config_id?: number | null; prompt_override?: string; ref_image_url?: string; mode?: string; duration_sec?: number } = {},
+  ) => req<Asset>(`/api/assets/${id}/generate`, { method: 'POST', body: JSON.stringify(payload) }),
+
+  // 分镜
+  createShot: (projectId: number, payload: Partial<Shot>) =>
+    req<Shot>(`/api/projects/${projectId}/shots`, { method: 'POST', body: JSON.stringify(payload) }),
+  updateShot: (id: number, payload: Partial<Shot>) =>
+    req<Shot>(`/api/shots/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteShot: (id: number) => req<{ ok: boolean }>(`/api/shots/${id}`, { method: 'DELETE' }),
+  reorderShots: (projectId: number, shot_ids: number[]) =>
+    req<Shot[]>(`/api/projects/${projectId}/shots/reorder`, { method: 'POST', body: JSON.stringify({ shot_ids }) }),
+  generateShotImage: (
+    id: number,
+    payload: { model_config_id?: number | null; prompt_override?: string; ref_image_url?: string; mode?: string } = {},
+  ) => req<Shot>(`/api/shots/${id}/generate-image`, { method: 'POST', body: JSON.stringify(payload) }),
+  generateShotVideo: (
+    id: number,
+    payload: { model_config_id?: number | null; prompt_override?: string; ref_image_url?: string; mode?: string; duration_sec?: number } = {},
+  ) => req<Shot>(`/api/shots/${id}/generate-video`, { method: 'POST', body: JSON.stringify(payload) }),
+  generateShotAudio: (id: number, payload: { model_config_id?: number | null } = {}) =>
+    req<Shot>(`/api/shots/${id}/generate-audio`, { method: 'POST', body: JSON.stringify(payload) }),
+  lipsyncShot: (id: number, payload: { fps?: number; batch_size?: number; tts_model_config_id?: number | null } = {}) =>
+    req<Shot>(`/api/shots/${id}/lipsync`, { method: 'POST', body: JSON.stringify(payload) }),
+  musetalkStatus: () =>
+    req<{ ready: boolean; root: string; python_exists: boolean; weights_exists: boolean; ffmpeg_exists: boolean; message: string }>('/api/musetalk/status'),
+  studioLipsync: (payload: {
+    project_id: number
+    title: string
+    visual_url: string
+    audio_url: string
+    dialogue_text: string
+    fps?: number
+    batch_size?: number
+    save_to_assets: boolean
+    tts_model_config_id?: number | null
+  }) => req<{ kind: 'video'; url: string; asset: Asset | null; model_used: string }>('/api/studio/lipsync', { method: 'POST', body: JSON.stringify(payload) }),
+
+  // 批量与自由创作台
+  batchGenerate: (
+    projectId: number,
+    payload: { target: string; asset_types?: string[]; model_config_id?: number | null; only_missing?: boolean },
+  ) =>
+    req<{ ok_count: number; fail_count: number; errors: string[] }>(`/api/projects/${projectId}/batch-generate`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  studioGenerate: (payload: {
+    project_id: number
+    mode: 'text_to_image' | 'image_to_image' | 'text_to_video' | 'image_to_video'
+    prompt: string
+    title: string
+    aspect_ratio: string
+    duration_sec: number
+    ref_image_url: string
+    model_config_id?: number | null
+    save_to_assets: boolean
+    use_project_style: boolean
+  }) =>
+    req<{ kind: 'image' | 'video'; url: string; asset: Asset | null; model_used: string }>('/api/studio/generate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // 多模型中心
+  listModels: () => req<ModelConfig[]>('/api/models'),
+  listModelPresets: () => req<ModelPreset[]>('/api/models/presets'),
+  createModel: (payload: any) => req<ModelConfig>('/api/models', { method: 'POST', body: JSON.stringify(payload) }),
+  updateModel: (id: number, payload: any) => req<ModelConfig>(`/api/models/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  setDefaultModel: (id: number) => req<ModelConfig>(`/api/models/${id}/set-default`, { method: 'POST' }),
+  deleteModel: (id: number) => req<{ ok: boolean }>(`/api/models/${id}`, { method: 'DELETE' }),
+  testModel: (id: number) => req<{ ok: boolean; message: string }>(`/api/models/${id}/test`, { method: 'POST' }),
+
+  // 画布同步
+  getCanvas: (projectId: number) => req<{ nodes: any[]; edges: any[] }>(`/api/projects/${projectId}/canvas`),
+  saveCanvasPositions: (projectId: number, positions: Record<string, { x: number; y: number }>) =>
+    req<{ ok: boolean }>(`/api/projects/${projectId}/canvas/positions`, { method: 'POST', body: JSON.stringify({ positions }) }),
+  resetCanvasLayout: (projectId: number) =>
+    req<{ ok: boolean }>(`/api/projects/${projectId}/canvas/reset-layout`, { method: 'POST' }),
+
+  // 一键成片导出
+  createExport: (
+    projectId: number,
+    payload: { resolution: string; burn_subtitles: boolean; transition: string; bgm_volume: number },
+  ) => req<ExportJob>(`/api/projects/${projectId}/export`, { method: 'POST', body: JSON.stringify(payload) }),
+}

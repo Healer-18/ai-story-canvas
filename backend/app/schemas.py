@@ -1,0 +1,162 @@
+from typing import Any, Dict, List, Optional
+from pydantic import BaseModel, Field
+
+
+class ProjectCreate(BaseModel):
+    name: str = "未命名画布"
+    script_title: str = "提词器大字稿"
+    aspect_ratio: str = "9:16"
+    raw_script: str = ""
+
+
+class ProjectUpdate(BaseModel):
+    name: Optional[str] = None
+    script_title: Optional[str] = None
+    aspect_ratio: Optional[str] = None
+    raw_script: Optional[str] = None
+    selected_style: Optional[str] = None
+    style_prompt: Optional[str] = None
+    style_confirmed: Optional[bool] = None
+    bgm_url: Optional[str] = None
+
+
+class StyleConfirmRequest(BaseModel):
+    style_name: str
+    style_prompt: str = ""
+    aspect_ratio: Optional[str] = None
+
+
+class ScriptParseRequest(BaseModel):
+    script_text: Optional[str] = None
+    script_title: Optional[str] = None
+    model_config_id: Optional[int] = None
+    clear_existing: bool = True
+
+
+class AssetCreate(BaseModel):
+    asset_type: str = "character"
+    name: str
+    badge: str = ""
+    description: str = ""
+    prompt: str = ""
+    variants: List[str] = Field(default_factory=list)
+
+
+class AssetUpdate(BaseModel):
+    name: Optional[str] = None
+    asset_type: Optional[str] = None
+    badge: Optional[str] = None
+    description: Optional[str] = None
+    prompt: Optional[str] = None
+    variants: Optional[List[str]] = None
+    canvas_x: Optional[float] = None
+    canvas_y: Optional[float] = None
+
+
+class AssetGenerateRequest(BaseModel):
+    model_config_id: Optional[int] = None
+    prompt_override: Optional[str] = None
+    ref_image_url: Optional[str] = None
+    mode: Optional[str] = None  # text_to_image | image_to_image | text_to_video | image_to_video
+    duration_sec: Optional[float] = None
+
+
+class StudioGenerateRequest(BaseModel):
+    project_id: int
+    mode: str  # text_to_image | image_to_image | text_to_video | image_to_video | lipsync
+    prompt: str
+    title: str = "自由生成作品"
+    aspect_ratio: str = "9:16"
+    duration_sec: float = 4.0
+    ref_image_url: str = ""
+    model_config_id: Optional[int] = None
+    save_to_assets: bool = True
+    use_project_style: bool = True
+
+
+class StudioLipsyncRequest(BaseModel):
+    project_id: int
+    title: str = "MuseTalk 对口型视频"
+    visual_url: str
+    audio_url: str = ""
+    dialogue_text: str = ""
+    fps: int = 25
+    batch_size: int = 8
+    save_to_assets: bool = True
+    tts_model_config_id: Optional[int] = None
+
+
+class ShotLipsyncRequest(BaseModel):
+    fps: int = 25
+    batch_size: int = 8
+    tts_model_config_id: Optional[int] = None
+
+
+class BatchGenerateRequest(BaseModel):
+    target: str = "assets"  # assets | shots_image | shots_video | shots_audio | failed
+    asset_types: List[str] = Field(default_factory=lambda: ["character", "scene", "prop"])
+    model_config_id: Optional[int] = None
+    only_missing: bool = False
+
+
+class ShotCreate(BaseModel):
+    title: str = ""
+    shot_type: str = "中景"
+    duration_sec: float = 4.0
+    dialogue: str = ""
+    visual_prompt: str = ""
+    camera_motion: str = "缓慢推近"
+    linked_asset_ids: List[int] = Field(default_factory=list)
+
+
+class ShotUpdate(BaseModel):
+    order_index: Optional[int] = None
+    title: Optional[str] = None
+    shot_type: Optional[str] = None
+    duration_sec: Optional[float] = None
+    dialogue: Optional[str] = None
+    visual_prompt: Optional[str] = None
+    camera_motion: Optional[str] = None
+    linked_asset_ids: Optional[List[int]] = None
+
+
+class ShotReorderRequest(BaseModel):
+    shot_ids: List[int]
+
+
+class ModelConfigCreate(BaseModel):
+    name: str
+    capability: str  # llm | image | video | tts
+    provider_type: str = "openai_compatible"
+    base_url: str = ""
+    api_key: str = ""
+    model_name: str = ""
+    extra: Dict[str, Any] = Field(default_factory=dict)
+    is_default: bool = False
+
+
+class ModelConfigUpdate(BaseModel):
+    name: Optional[str] = None
+    provider_type: Optional[str] = None
+    base_url: Optional[str] = None
+    api_key: Optional[str] = None
+    model_name: Optional[str] = None
+    extra: Optional[Dict[str, Any]] = None
+    is_default: Optional[bool] = None
+
+
+class ChatSendRequest(BaseModel):
+    content: str
+    model_config_id: Optional[int] = None
+    auto_parse_if_long: bool = True
+
+
+class CanvasPositionsRequest(BaseModel):
+    positions: Dict[str, Dict[str, float]]
+
+
+class ExportCreateRequest(BaseModel):
+    resolution: str = "1080x1920"
+    burn_subtitles: bool = True
+    transition: str = "none"
+    bgm_volume: float = 0.18
