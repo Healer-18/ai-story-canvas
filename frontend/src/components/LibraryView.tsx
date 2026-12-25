@@ -324,11 +324,18 @@ export const LibraryView: React.FC<Props> = ({
                         {meta.label}
                         {item.badge ? ` · ${item.badge}` : ''}
                       </span>
-                      {item.tags && (
-                        <span className="max-w-[120px] truncate rounded-full bg-black/60 px-2 py-0.5 text-[10px] text-gray-300 backdrop-blur">
-                          {item.tags}
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        {item.turnaround_url && (
+                          <span className="rounded-full border border-emerald-400/40 bg-emerald-500/80 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur">
+                            3视角已锁
+                          </span>
+                        )}
+                        {item.tags && (
+                          <span className="max-w-[100px] truncate rounded-full bg-black/60 px-2 py-0.5 text-[10px] text-gray-300 backdrop-blur">
+                            {item.tags}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-3.5">
@@ -393,6 +400,12 @@ export const LibraryView: React.FC<Props> = ({
                     </div>
                   )}
                 </div>
+                {editing.turnaround_url && (
+                  <div className="overflow-hidden rounded-xl border border-emerald-400/35 bg-[#090c14] p-1.5">
+                    <div className="mb-1 text-[10px] font-medium text-emerald-300">已绑定三视图设定卡（导入项目自动同步）</div>
+                    <img src={editing.turnaround_url} alt="三视图" className="h-24 w-full rounded-lg object-contain" />
+                  </div>
+                )}
                 <button
                   onClick={() => itemImgRef.current?.click()}
                   className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-line bg-white/[0.04] py-2 text-xs text-gray-200 transition hover:border-sky-400/50 hover:text-white"

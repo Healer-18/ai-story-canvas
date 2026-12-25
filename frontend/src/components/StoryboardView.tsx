@@ -28,6 +28,7 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
   const [imgModelId, setImgModelId] = useState<string>('')
   const [vidModelId, setVidModelId] = useState<string>('')
   const [ttsModelId, setTtsModelId] = useState<string>('')
+  const [pickingShotId, setPickingShotId] = useState<number | null>(null)
   const [drafts, setDrafts] = useState<Record<number, { dialogue: string; visual_prompt: string }>>({})
 
   useEffect(() => {
@@ -217,17 +218,34 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                         <span
                           key={aid}
                           className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/25 bg-sky-500/10 py-0.5 pl-1 pr-2 text-[10px] text-sky-200"
-                          title={assetMap[aid].image_url ? `已同步资产图：${assetMap[aid].name}（生成首帧时将自动参考）` : `关联资产：${assetMap[aid].name}`}
+                          title={
+                            assetMap[aid].turnaround_url
+                              ? `已锁定正面 + 三视图：${assetMap[aid].name}（生首帧自动携带多角度参考）`
+                              : assetMap[aid].image_url
+                                ? `已同步资产图：${assetMap[aid].name}（生成首帧时将自动参考）`
+                                : `关联资产：${assetMap[aid].name}`
+                          }
                         >
                           {assetMap[aid].image_url ? (
                             <img src={assetMap[aid].image_url} alt={assetMap[aid].name} className="h-4 w-4 rounded-full object-cover object-top ring-1 ring-white/25" />
                           ) : (
-                            <span className="h-1.5 w-1.5 rounded-full bg-sky-400 ml-1" />
+                            <span className="ml-1 h-1.5 w-1.5 rounded-full bg-sky-400" />
                           )}
                           @{assetMap[aid].name}
+                          {assetMap[aid].turnaround_url && (
+                            <span className="rounded bg-emerald-500/25 px-1 text-[9px] font-semibold text-emerald-300">3角锁</span>
+                          )}
                         </span>
                       ) : null,
                     )}
+                    <button
+                      type="button"
+                      onClick={() => setPickingShotId((prev) => (prev === s.id ? null : s.id))}
+                      className="rounded-full border border-dashed border-white/20 px-2 py-0.5 text-[10px] text-gray-400 transition hover:border-sky-400/50 hover:text-sky-200"
+                      title="手动增删该分镜关联的角色/场景/道具"
+                    >
+                      {pickingShotId === s.id ? '完成' : '+ 关联'}
+                    </button>
                   </div>
                   <div className="flex items-center gap-1">
                     <button onClick={() => moveShot(idx, -1)} className="rounded-lg p-1.5 text-gray-400 hover:bg-white/[0.08] hover:text-white" title="上移">
@@ -254,6 +272,42 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                     </button>
                   </div>
                 </div>
+
+                {pickingShotId === s.id && (
+                  <div className="mb-3 flex flex-wrap items-center gap-1.5 rounded-2xl border border-sky-400/25 bg-[#090d17] p-2.5 text-[11px]">
+                    <span className="mr-1 text-gray-400">勾选本镜关联资产：</span>
+                    {assets
+                      .filter((a) => ['character', 'scene', 'prop', 'image'].includes(a.asset_type))
+                      .map((a) => {
+                        const linked = s.linked_asset_ids.includes(a.id)
+                        return (
+                          <button
+                            key={a.id}
+                            type="button"
+                            onClick={async () => {
+                              const nextIds = linked
+                                ? s.linked_asset_ids.filter((id) => id !== a.id)
+                                : [...s.linked_asset_ids, a.id]
+                              try {
+                                await api.updateShot(s.id, { linked_asset_ids: nextIds })
+                                await onRefresh()
+                              } catch (err: any) {
+                                onToast(err.message || '更新关联失败', true)
+                              }
+                            }}
+                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 transition ${
+                              linked
+                                ? 'border-sky-400 bg-sky-500/20 text-white'
+                                : 'border-line bg-white/[0.03] text-gray-400 hover:text-white'
+                            }`}
+                          >
+                            {a.image_url && <img src={a.image_url} className="h-3.5 w-3.5 rounded-full object-cover object-top" />}
+                            {a.name}
+                          </button>
+                        )
+                      })}
+                  </div>
+                )}
 
                 {/* 主体：左双屏监视窗（首帧 + 视频并排）+ 右台词提示词编辑区 */}
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-[360px_1fr]">

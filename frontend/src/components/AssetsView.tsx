@@ -7,6 +7,7 @@ import {
   Loader2,
   Plus,
   RefreshCw,
+  ScanFace,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -57,6 +58,7 @@ export const AssetsView: React.FC<Props> = ({
   const [batchBusy, setBatchBusy] = useState(false)
   const [genBusyMap, setGenBusyMap] = useState<Record<number, boolean>>({})
   const [editing, setEditing] = useState<Asset | null>(null)
+  const [previewTab, setPreviewTab] = useState<'front' | 'turnaround'>('front')
   const [genMode, setGenMode] = useState<'text_to_image' | 'image_to_image' | 'text_to_video' | 'image_to_video'>('text_to_image')
   const [selectedModelId, setSelectedModelId] = useState<string>('')
   const [refImageUrl, setRefImageUrl] = useState('')
@@ -164,9 +166,29 @@ export const AssetsView: React.FC<Props> = ({
 
   const openEditor = (a: Asset) => {
     setEditing({ ...a })
+    setPreviewTab('front')
     setGenMode(a.asset_type === 'video' ? (a.image_url ? 'image_to_video' : 'text_to_video') : a.image_url ? 'image_to_image' : 'text_to_image')
     setRefImageUrl(a.image_url || '')
     setSelectedModelId('')
+  }
+
+  const handleGenerateTurnaround = async (asset: Asset, modelConfigId?: number | null, promptOverride?: string) => {
+    if (!asset.image_url) return onToast('请先生成或上传该角色的正面定妆照，再生成三视图', true)
+    setGenBusyMap((m) => ({ ...m, [asset.id]: true }))
+    try {
+      const updated = await api.generateAssetTurnaround(asset.id, {
+        model_config_id: modelConfigId ?? null,
+        prompt_override: promptOverride,
+      })
+      setEditing((prev) => (prev && prev.id === updated.id ? { ...prev, turnaround_url: updated.turnaround_url } : prev))
+      if (editing && editing.id === updated.id) setPreviewTab('turnaround')
+      await onRefresh()
+      onToast(`「${asset.name}」正/侧/背三视图已锁定！后续分镜将自动携带多角度参考`)
+    } catch (err: any) {
+      onToast(err.message || '生成三视图失败', true)
+    } finally {
+      setGenBusyMap((m) => ({ ...m, [asset.id]: false }))
+    }
   }
 
   const handleSaveToLibrary = async (asset: Asset) => {
@@ -408,11 +430,18 @@ export const AssetsView: React.FC<Props> = ({
                           ) : (
                             <span />
                           )}
-                          {a.status === 'failed' && (
-                            <span title={a.error_message} className="rounded-full bg-red-500/90 px-2 py-0.5 text-[10px] font-medium text-white">
-                              失败
-                            </span>
-                          )}
+                          <div className="flex items-center gap-1.5">
+                            {a.asset_type === 'character' && a.turnaround_url && (
+                              <span className="rounded-full border border-emerald-400/40 bg-emerald-500/80 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-md">
+                                3视角已锁
+                              </span>
+                            )}
+                            {a.status === 'failed' && (
+                              <span title={a.error_message} className="rounded-full bg-red-500/90 px-2 py-0.5 text-[10px] font-medium text-white">
+                                失败
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         {/* 底部沉浸式名称与悬浮动作按钮 */}
@@ -424,6 +453,20 @@ export const AssetsView: React.FC<Props> = ({
                             </div>
                           </div>
                           <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                            {a.asset_type === 'character' && a.image_url && (
+                              <button
+                                onClick={() => handleGenerateTurnaround(a)}
+                                disabled={busy}
+                                className={`rounded-full border p-1.5 backdrop-blur-md transition disabled:opacity-50 ${
+                                  a.turnaround_url
+                                    ? 'border-emerald-400/50 bg-emerald-500/25 text-emerald-200 hover:bg-emerald-400 hover:text-black'
+                                    : 'border-white/15 bg-black/55 text-sky-300 hover:bg-sky-400 hover:text-black'
+                                }`}
+                                title={a.turnaround_url ? '已锁定正/侧/背三视图（点击重绘三视图）' : '一键生成正/侧/背三视图（锁多角度不变脸）'}
+                              >
+                                <ScanFace className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                             {a.asset_type !== 'script' && (
                               <button
                                 onClick={() => handleSaveToLibrary(a)}
@@ -481,10 +524,37 @@ export const AssetsView: React.FC<Props> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 gap-5 p-6 md:grid-cols-[240px_1fr]">
+            <div className="grid grid-cols-1 gap-5 p-6 md:grid-cols-[260px_1fr]">
               <div className="flex flex-col gap-2.5">
-                <div className="studio-stage flex h-64 items-center justify-center overflow-hidden rounded-2xl border border-line">
-                  {editing.media_url ? (
+                {editing.asset_type === 'character' && (
+                  <div className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-[#090c14] p-1 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewTab('front')}
+                      className={`rounded-lg py-1 font-medium transition ${previewTab === 'front' ? 'bg-white text-black' : 'text-gray-400 hover:text-white'}`}
+                    >
+                      正面定妆照
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewTab('turnaround')}
+                      className={`rounded-lg py-1 font-medium transition ${previewTab === 'turnaround' ? 'bg-emerald-400 text-black' : 'text-gray-400 hover:text-white'}`}
+                    >
+                      三视图{editing.turnaround_url ? ' ✓' : ''}
+                    </button>
+                  </div>
+                )}
+                <div className="studio-stage flex h-60 items-center justify-center overflow-hidden rounded-2xl border border-line">
+                  {previewTab === 'turnaround' && editing.asset_type === 'character' ? (
+                    editing.turnaround_url ? (
+                      <img src={editing.turnaround_url} alt={`${editing.name} 三视图`} className="h-full w-full object-contain" />
+                    ) : (
+                      <div className="px-4 text-center text-xs text-gray-500">
+                        <ScanFace className="mx-auto mb-2 h-8 w-8 opacity-60" />
+                        尚未生成正/侧/背三视图设定卡
+                      </div>
+                    )
+                  ) : editing.media_url ? (
                     <video src={editing.media_url} controls className="h-full w-full object-contain" />
                   ) : refImageUrl || editing.image_url ? (
                     <img src={refImageUrl || editing.image_url} alt={editing.name} className="h-full w-full object-contain" />
@@ -495,6 +565,23 @@ export const AssetsView: React.FC<Props> = ({
                     </div>
                   )}
                 </div>
+                {editing.asset_type === 'character' && (
+                  <button
+                    type="button"
+                    disabled={!!genBusyMap[editing.id] || !editing.image_url}
+                    onClick={() =>
+                      handleGenerateTurnaround(
+                        editing,
+                        selectedModelId ? Number(selectedModelId) : null,
+                        editing.prompt,
+                      )
+                    }
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 py-2 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-50"
+                  >
+                    {genBusyMap[editing.id] ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ScanFace className="h-3.5 w-3.5" />}
+                    {editing.turnaround_url ? '重绘三视图（正/侧/背）' : '一键生成三视图（锁多角度）'}
+                  </button>
+                )}
                 <button
                   onClick={() => {
                     uploadTargetId.current = editing.id
@@ -502,7 +589,7 @@ export const AssetsView: React.FC<Props> = ({
                   }}
                   className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-line bg-white/[0.04] py-2 text-xs text-gray-200 transition hover:border-sky-400/50 hover:text-white"
                 >
-                  <Upload className="h-3.5 w-3.5" /> 上传 / 替换参考图
+                  <Upload className="h-3.5 w-3.5" /> 上传 / 替换正面照
                 </button>
               </div>
 

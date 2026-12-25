@@ -107,9 +107,9 @@ async def _save_upload_file(
 def _is_url_still_referenced(db: Session, url: str) -> bool:
     if not url:
         return False
-    if db.query(LibraryItem).filter((LibraryItem.image_url == url) | (LibraryItem.media_url == url)).first():
+    if db.query(LibraryItem).filter((LibraryItem.image_url == url) | (LibraryItem.turnaround_url == url) | (LibraryItem.media_url == url)).first():
         return True
-    if db.query(Asset).filter((Asset.image_url == url) | (Asset.media_url == url)).first():
+    if db.query(Asset).filter((Asset.image_url == url) | (Asset.turnaround_url == url) | (Asset.media_url == url)).first():
         return True
     if db.query(Shot).filter((Shot.image_url == url) | (Shot.video_url == url) | (Shot.audio_url == url)).first():
         return True
@@ -167,7 +167,7 @@ def delete_asset(asset_id: int, db: Session = Depends(get_db)):
     a = db.query(Asset).filter(Asset.id == asset_id).first()
     if not a:
         raise HTTPException(status_code=404, detail="资产不存在")
-    old_urls = [a.image_url, a.media_url]
+    old_urls = [a.image_url, a.turnaround_url, a.media_url]
     db.delete(a)
     db.commit()
     _cleanup_unreferenced_urls(db, old_urls)
@@ -260,6 +260,60 @@ async def generate_asset(
     return serialize_asset(a)
 
 
+@router.post("/assets/{asset_id}/generate-turnaround")
+async def generate_asset_turnaround(
+    asset_id: int,
+    payload: AssetGenerateRequest = AssetGenerateRequest(),
+    db: Session = Depends(get_db),
+):
+    """基于角色正面定妆照一键生成「正/侧/背三视图设定卡」，彻底锁死多角度长相、发型与服装。"""
+    a = db.query(Asset).filter(Asset.id == asset_id).first()
+    if not a:
+        raise HTTPException(status_code=404, detail="资产不存在")
+    if not a.image_url:
+        raise HTTPException(status_code=400, detail="请先生成或上传该角色的正面定妆照，再生成三视图")
+    p = db.query(Project).filter(Project.id == a.project_id).first()
+
+    img_cfg = _pick_model(db, "image", payload.model_config_id)
+    a.status = "running"
+    a.error_message = ""
+    db.commit()
+
+    trait = (payload.prompt_override or a.prompt or a.description or a.name).strip()
+    turnaround_prompt = (
+        f"专业影视角色三视图设定表（Character Turnaround Sheet），同一人物【{a.name}】的"
+        "正面全身、侧面全身、背面全身三个视角从左到右清晰并排展示，严格保持参考图中同一张人脸五官、发型、表情气质、"
+        f"服装剪裁材质与配饰完全一致，不要更换人物或服装，自然均匀影棚布光，干净深灰纯色无杂物背景，高清写实细节。角色特征：{trait}"
+    )
+
+    try:
+        old_turn = a.turnaround_url
+        url = await generate_image_with_model(
+            prompt=turnaround_prompt,
+            title=f"{a.name} · 三视图设定卡",
+            subtitle="正面 / 侧面 / 背面 多角度人物锁定",
+            badge="三视图锁脸",
+            style_name=p.selected_style if p else "",
+            style_prompt=p.style_prompt if p else "",
+            aspect_ratio="16:9",
+            model_cfg=img_cfg,
+            ref_image_rel_url=a.image_url,
+        )
+        a.turnaround_url = url
+        a.status = "done"
+        db.commit()
+        if old_turn and old_turn != url:
+            _cleanup_unreferenced_urls(db, [old_turn])
+    except Exception as exc:
+        a.status = "failed"
+        a.error_message = str(exc)
+        db.commit()
+        raise HTTPException(status_code=500, detail=f"生成角色三视图失败：{exc}")
+
+    db.refresh(a)
+    return serialize_asset(a)
+
+
 @router.post("/projects/{project_id}/shots")
 def create_shot(project_id: int, payload: ShotCreate, db: Session = Depends(get_db)):
     p = db.query(Project).filter(Project.id == project_id).first()
@@ -338,21 +392,47 @@ async def generate_shot_image(
 
     ref_img = payload.ref_image_url or ""
     ref_imgs: list[str] = []
-    # 当选择参考图生图或默认批量生首帧（mode 为空）时，自动携带该分镜关联的角色/场景资产图以保持人物场景一致
+    char_anchors: list[str] = []
+    linked_ids = json.loads(s.linked_asset_ids_json or "[]")
+    linked_assets = db.query(Asset).filter(Asset.id.in_(linked_ids)).all() if linked_ids else []
+    priority = {"character": 0, "scene": 1, "prop": 2}
+    linked_assets.sort(key=lambda a: priority.get(a.asset_type, 3))
+
+    # 自动提取关联角色的外貌与服装锚点词（双保险文字锁脸锁装）
+    for a in linked_assets:
+        if a.asset_type == "character":
+            desc = (a.prompt or a.description or "").strip()[:100]
+            if desc:
+                char_anchors.append(f"【{a.name}】{desc}")
+
+    # 当选择参考图生图或默认批量生首帧（mode 为空）时，自动携带正面定妆照 + 三视图设定卡 + 场景图
     if payload.mode != "text_to_image" and not ref_img:
-        linked_ids = json.loads(s.linked_asset_ids_json or "[]")
-        if linked_ids:
-            linked_assets = db.query(Asset).filter(Asset.id.in_(linked_ids), Asset.image_url != "").all()
-            priority = {"character": 0, "scene": 1, "prop": 2}
-            linked_assets.sort(key=lambda a: priority.get(a.asset_type, 3))
-            ref_imgs = [a.image_url for a in linked_assets if a.image_url][:3]
+        scene_imgs = [a.image_url for a in linked_assets if a.asset_type == "scene" and a.image_url]
+        char_imgs: list[str] = []
+        for a in linked_assets:
+            if a.asset_type == "character":
+                if a.image_url:
+                    char_imgs.append(a.image_url)
+                if getattr(a, "turnaround_url", ""):
+                    char_imgs.append(a.turnaround_url)
+        other_imgs = [a.image_url for a in linked_assets if a.asset_type not in ("character", "scene") and a.image_url]
+        # 最多传 4 张：确保至少预留 1 个位置给场景空镜
+        if scene_imgs:
+            ref_imgs = char_imgs[:3] + [scene_imgs[0]]
+        else:
+            ref_imgs = (char_imgs + other_imgs)[:4]
 
     try:
         base_prompt = payload.prompt_override or s.visual_prompt or s.dialogue or s.title
+        anchor_prefix = ""
+        if char_anchors:
+            anchor_prefix += f"严格保持人物外貌与服装一致（{'；'.join(char_anchors[:3])}）。"
         if ref_imgs:
-            base_prompt = f"参考所提供的人物定妆照与场景参考图保持面部和环境高度一致，{base_prompt}"
+            anchor_prefix += "严格参考提供的角色正面定妆照、三视图设定卡与场景空镜，切勿换脸或更改发型服装。"
+        final_prompt = f"{anchor_prefix}{base_prompt}" if anchor_prefix else base_prompt
+
         url = await generate_image_with_model(
-            prompt=base_prompt,
+            prompt=final_prompt,
             title=s.title,
             subtitle=s.dialogue,
             badge=s.shot_type,
@@ -409,8 +489,17 @@ async def generate_shot_video(
             s.image_url = src_img
             s.image_status = "done"
 
+        # 视频提示词同样自动附加关联角色的外貌特征锚点，降低运动过程变脸风险
+        vid_prompt = payload.prompt_override or s.visual_prompt or s.dialogue or s.title
+        linked_ids = json.loads(s.linked_asset_ids_json or "[]")
+        if linked_ids:
+            chars = db.query(Asset).filter(Asset.id.in_(linked_ids), Asset.asset_type == "character").all()
+            hints = [f"{c.name}({(c.description or c.prompt)[:45]})" for c in chars if (c.description or c.prompt)]
+            if hints:
+                vid_prompt = f"保持人物面部和服装稳定不变（{'、'.join(hints[:2])}），{vid_prompt}"
+
         url = await generate_video_with_model(
-            prompt=payload.prompt_override or s.visual_prompt or s.dialogue or s.title,
+            prompt=vid_prompt,
             image_rel_url=src_img,
             duration_sec=payload.duration_sec or s.duration_sec or 4.0,
             style_prompt=p.style_prompt if p else "",

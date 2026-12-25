@@ -10,6 +10,8 @@ from sqlalchemy import (
     Text,
     create_engine,
     event,
+    inspect,
+    text,
 )
 from sqlalchemy.orm import declarative_base, relationship, sessionmaker
 
@@ -70,6 +72,7 @@ class Asset(Base):
     prompt = Column(Text, default="")
     variants_json = Column(Text, default="[]")
     image_url = Column(String(500), default="")
+    turnaround_url = Column(String(500), default="")
     media_url = Column(String(500), default="")
     # idle | pending | running | done | failed
     status = Column(String(30), default="idle")
@@ -191,9 +194,21 @@ class LibraryItem(Base):
     prompt = Column(Text, default="")
     variants_json = Column(Text, default="[]")
     image_url = Column(String(500), default="")
+    turnaround_url = Column(String(500), default="")
     media_url = Column(String(500), default="")
     created_at = Column(DateTime, default=now_utc)
     updated_at = Column(DateTime, default=now_utc, onupdate=now_utc)
+
+
+def _ensure_column(table_name: str, col_name: str, col_ddl: str) -> None:
+    """平滑给已有旧数据库表补充新字段，零数据丢失。"""
+    inspector = inspect(engine)
+    if table_name not in inspector.get_table_names():
+        return
+    cols = {c["name"] for c in inspector.get_columns(table_name)}
+    if col_name not in cols:
+        with engine.begin() as conn:
+            conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_ddl}"))
 
 
 def get_db():
@@ -206,3 +221,5 @@ def get_db():
 
 def init_db():
     Base.metadata.create_all(bind=engine)
+    _ensure_column("assets", "turnaround_url", "VARCHAR(500) DEFAULT ''")
+    _ensure_column("library_items", "turnaround_url", "VARCHAR(500) DEFAULT ''")

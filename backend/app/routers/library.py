@@ -24,9 +24,9 @@ router = APIRouter(prefix="/api/library", tags=["library"])
 def _is_media_still_used(db: Session, url: str) -> bool:
     if not url:
         return False
-    if db.query(LibraryItem).filter((LibraryItem.image_url == url) | (LibraryItem.media_url == url)).first():
+    if db.query(LibraryItem).filter((LibraryItem.image_url == url) | (LibraryItem.turnaround_url == url) | (LibraryItem.media_url == url)).first():
         return True
-    if db.query(Asset).filter((Asset.image_url == url) | (Asset.media_url == url)).first():
+    if db.query(Asset).filter((Asset.image_url == url) | (Asset.turnaround_url == url) | (Asset.media_url == url)).first():
         return True
     if db.query(Shot).filter((Shot.image_url == url) | (Shot.video_url == url) | (Shot.audio_url == url)).first():
         return True
@@ -145,6 +145,8 @@ def save_asset_to_library(asset_id: int, db: Session = Depends(get_db)):
         existing.variants_json = a.variants_json
         if a.image_url:
             existing.image_url = a.image_url
+        if a.turnaround_url:
+            existing.turnaround_url = a.turnaround_url
         if a.media_url:
             existing.media_url = a.media_url
         db.commit()
@@ -160,6 +162,7 @@ def save_asset_to_library(asset_id: int, db: Session = Depends(get_db)):
         prompt=a.prompt,
         variants_json=a.variants_json or "[]",
         image_url=a.image_url or "",
+        turnaround_url=a.turnaround_url or "",
         media_url=a.media_url or "",
     )
     db.add(item)
@@ -187,6 +190,7 @@ def import_library_to_project(item_id: int, project_id: int, db: Session = Depen
         prompt=item.prompt,
         variants_json=item.variants_json or "[]",
         image_url=item.image_url or "",
+        turnaround_url=item.turnaround_url or "",
         media_url=item.media_url or "",
         status="done" if (item.image_url or item.media_url) else "idle",
     )
@@ -241,7 +245,7 @@ def delete_library_item(item_id: int, db: Session = Depends(get_db)):
     item = db.query(LibraryItem).filter(LibraryItem.id == item_id).first()
     if not item:
         raise HTTPException(status_code=404, detail="公共素材不存在")
-    old_urls = [item.image_url, item.media_url]
+    old_urls = [item.image_url, item.turnaround_url, item.media_url]
     db.delete(item)
     db.commit()
     to_remove = [u for u in set(old_urls) if u and not _is_media_still_used(db, u)]

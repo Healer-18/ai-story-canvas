@@ -32,6 +32,7 @@ export interface Asset {
   prompt: string
   variants: string[]
   image_url: string
+  turnaround_url?: string
   media_url: string
   status: 'idle' | 'pending' | 'running' | 'done' | 'failed'
   error_message: string
@@ -128,6 +129,7 @@ export interface LibraryItem {
   prompt: string
   variants: string[]
   image_url: string
+  turnaround_url?: string
   media_url: string
   created_at: string
   updated_at: string

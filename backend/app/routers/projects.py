@@ -135,7 +135,7 @@ def delete_project(project_id: int, db: Session = Depends(get_db)):
     # 收集该项目关联的所有本地媒体文件，删除项目后自动清理磁盘空间
     media_urls = [p.bgm_url]
     for a in db.query(Asset).filter(Asset.project_id == project_id).all():
-        media_urls.extend([a.image_url, a.media_url])
+        media_urls.extend([a.image_url, a.turnaround_url, a.media_url])
     for s in db.query(Shot).filter(Shot.project_id == project_id).all():
         media_urls.extend([s.image_url, s.video_url, s.audio_url])
     for e in db.query(ExportJob).filter(ExportJob.project_id == project_id).all():

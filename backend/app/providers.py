@@ -817,7 +817,7 @@ async def generate_image_with_model(
         extra = {}
 
     ref_data_uris: List[str] = []
-    for ru in ref_urls[:3]:
+    for ru in ref_urls[:4]:
         ref_path = safe_media_path(ru)
         if ref_path.exists():
             mime = "image/jpeg" if ref_path.suffix.lower() in (".jpg", ".jpeg") else "image/png"

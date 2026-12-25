@@ -83,6 +83,10 @@ export const api = {
     id: number,
     payload: { model_config_id?: number | null; prompt_override?: string; ref_image_url?: string; mode?: string; duration_sec?: number } = {},
   ) => req<Asset>(`/api/assets/${id}/generate`, { method: 'POST', body: JSON.stringify(payload) }),
+  generateAssetTurnaround: (
+    id: number,
+    payload: { model_config_id?: number | null; prompt_override?: string } = {},
+  ) => req<Asset>(`/api/assets/${id}/generate-turnaround`, { method: 'POST', body: JSON.stringify(payload) }),
 
   // 分镜
   createShot: (projectId: number, payload: Partial<Shot>) =>
