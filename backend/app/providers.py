@@ -439,6 +439,19 @@ def _normalize_base_url(base_url: str) -> str:
     return url
 
 
+def _is_unified_gateway(base_url: str) -> bool:
+    """识别采用统一 /v1/tasks/{task_id} 异步任务协议的聚合中转站。"""
+    return "token6688.com" in (base_url or "").lower()
+
+
+def _gateway_v1(base_url: str) -> str:
+    u = _normalize_base_url(base_url)
+    for suffix in ("/chat/completions", "/images/generations", "/videos/generations"):
+        if u.endswith(suffix):
+            u = u[: -len(suffix)]
+    return u if u.endswith("/v1") else f"{u}/v1"
+
+
 def _is_demo(cfg: Any) -> bool:
     """只有明确选了演示模型才出占位结果；真实模型配置不全时直接报错。"""
     if not cfg or cfg.provider_type == "demo":
@@ -458,7 +471,7 @@ async def parse_script_with_model(
     if _is_demo(model_cfg):
         return smart_demo_parse_script(script_text, script_title)
 
-    base_url = _normalize_base_url(model_cfg.base_url)
+    base_url = _gateway_v1(model_cfg.base_url) if _is_unified_gateway(model_cfg.base_url) else _normalize_base_url(model_cfg.base_url)
     endpoint = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
 
     system_prompt = (
@@ -510,7 +523,7 @@ async def generate_chat_reply(
             "或直接粘贴提词器长文案让我自动重新拆解资产。"
         )
 
-    base_url = _normalize_base_url(model_cfg.base_url)
+    base_url = _gateway_v1(model_cfg.base_url) if _is_unified_gateway(model_cfg.base_url) else _normalize_base_url(model_cfg.base_url)
     endpoint = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
     headers = {
         "Authorization": f"Bearer {model_cfg.api_key or 'none'}",
@@ -675,6 +688,73 @@ async def _kling_video(base_url: str, headers: Dict[str, str], model: str, promp
         return _check(await client.get(job["outputs"][0]["url"])).content
 
 
+async def _gateway_poll_task(client: httpx.AsyncClient, v1_base: str, headers: Dict[str, str], task_id: str,
+                             max_wait_sec: int = 2700) -> Dict[str, Any]:
+    """统一异步任务轮询：GET /v1/tasks/{task_id}，支持逐步退避。"""
+    status_url = f"{v1_base}/tasks/{task_id}"
+    elapsed = 0.0
+    interval = 5.0
+    while elapsed < max_wait_sec:
+        await asyncio.sleep(interval)
+        elapsed += interval
+        interval = min(20.0, interval * 1.35)
+        resp = await client.get(status_url, headers=headers)
+        if resp.status_code >= 500:
+            continue
+        job = _check(resp).json()
+        status = str(job.get("status") or job.get("state") or "").lower()
+        is_final = bool(job.get("is_final"))
+        if is_final or status in ("completed", "succeeded", "done", "failed", "error", "cancelled"):
+            if status in ("failed", "error", "cancelled"):
+                err = job.get("error")
+                msg = err.get("message") if isinstance(err, dict) else (err or status)
+                raise RuntimeError(f"异步生成任务失败：{msg}")
+            return job
+    raise RuntimeError(f"任务等待超时（任务号：{task_id}），请稍后到接口平台控制台查看")
+
+
+async def _gateway_video(base_url: str, headers: Dict[str, str], model: str, prompt: str,
+                         duration: float, ratio: str, ref: Optional[str], extra: Dict[str, Any]) -> bytes:
+    """统一异步视频接口：POST /v1/videos/generations → 轮询 GET /v1/tasks/{task_id} → 下载成品。"""
+    v1 = _gateway_v1(base_url)
+    body: Dict[str, Any] = {
+        "model": model or "seedance-2-0-manju-special",
+        "prompt": prompt,
+        "mode": "image-to-video" if ref else "text-to-video",
+        "duration": max(2, min(15, int(round(duration or 5)))),
+        "resolution": "720p",
+        "aspect_ratio": ratio if ratio in ("16:9", "9:16", "1:1", "4:3", "3:4") else "9:16",
+        "client_request_id": f"canvas-{uuid.uuid4().hex[:16]}",
+    }
+    if ref:
+        body["images"] = [ref]
+    for k, v in (extra or {}).items():
+        if k not in ("image_field", "ref_image_field"):
+            body[k] = v
+
+    async with httpx.AsyncClient(timeout=180.0) as client:
+        res = _check(await client.post(f"{v1}/videos/generations", json=body, headers=headers)).json()
+        if res.get("error"):
+            err = res["error"]
+            msg = err.get("message") if isinstance(err, dict) else str(err)
+            raise RuntimeError(f"提交视频任务失败：{msg}")
+        task_id = res.get("task_id") or res.get("id") or (res.get("data") or {}).get("task_id")
+        if not task_id:
+            raise RuntimeError(f"视频接口未返回任务编号（task_id）：{str(res)[:240]}")
+
+        job = await _gateway_poll_task(client, v1, headers, str(task_id))
+        video_url = job.get("output_url") or job.get("result_url") or job.get("url")
+        if not video_url and isinstance(job.get("data"), list) and job["data"]:
+            video_url = job["data"][0].get("url")
+        if not video_url and isinstance(job.get("result"), dict):
+            vids = job["result"].get("videos")
+            if isinstance(vids, list) and vids:
+                video_url = vids[0].get("url")
+        if not video_url:
+            raise RuntimeError(f"任务已完成但未返回视频地址：{str(job)[:240]}")
+        return _check(await client.get(video_url)).content
+
+
 async def _minimax_video(base_url: str, headers: Dict[str, str], model: str, prompt: str,
                          duration: float, ratio: str, ref: Optional[str]) -> bytes:
     """海螺（MiniMax H3）官方接口：提交任务 → 轮询 → 下载。"""
@@ -724,7 +804,7 @@ async def generate_image_with_model(
             prompt=full_prompt,
         )
 
-    base_url = _normalize_base_url(model_cfg.base_url)
+    base_url = _gateway_v1(model_cfg.base_url) if _is_unified_gateway(model_cfg.base_url) else _normalize_base_url(model_cfg.base_url)
     w, h = _aspect_to_size(aspect_ratio, high_res=True)
     extra = json.loads(model_cfg.extra_json or "{}")
     if not isinstance(extra, dict):
@@ -750,9 +830,13 @@ async def generate_image_with_model(
         "size": f"{w}x{h}",
     }
     if ref_data_uri:
-        # 兼容常见图生图/参考图字段（OpenAI 中转 / Flux / 即梦 / Seedream 常用字段）
-        ref_field = str(extra.pop("ref_image_field", "image"))
-        payload[ref_field] = ref_data_uri
+        if _is_unified_gateway(base_url) and "ref_image_field" not in extra:
+            payload["reference_images"] = [ref_data_uri]
+        else:
+            ref_field = str(extra.pop("ref_image_field", "image"))
+            payload[ref_field] = ref_data_uri
+    if _is_unified_gateway(base_url):
+        payload["aspect_ratio"] = aspect_ratio if aspect_ratio in ("16:9", "9:16", "1:1", "4:3", "3:4") else "9:16"
     payload.update(extra)
     if _is_ark(base_url):
         payload["size"] = ARK_IMAGE_SIZES.get(aspect_ratio, "2K")
@@ -763,10 +847,32 @@ async def generate_image_with_model(
         payload.pop("image", None)
         payload["images"] = [{"image_url": ref_data_uri}]
 
-    async with httpx.AsyncClient(timeout=150.0) as client:
+    async with httpx.AsyncClient(timeout=300.0) as client:
         resp = _check(await client.post(endpoint, json=payload, headers=headers))
         data = resp.json()
-        item = data["data"][0]
+        # 兼容保活返回 HTTP 200 但在 JSON 内返回 error 的聚合平台
+        if isinstance(data, dict) and data.get("error"):
+            err = data["error"]
+            err_code = err.get("code") if isinstance(err, dict) else ""
+            bg_task_id = data.get("task_id") or (err.get("task_id") if isinstance(err, dict) else None)
+            if _is_unified_gateway(base_url) and err_code == "generation_continues_in_background" and bg_task_id:
+                job = await _gateway_poll_task(client, _gateway_v1(base_url), headers, str(bg_task_id), max_wait_sec=900)
+                img_url = job.get("output_url") or job.get("result_url") or job.get("url")
+                if not img_url and isinstance(job.get("data"), list) and job["data"]:
+                    img_url = job["data"][0].get("url")
+                if not img_url:
+                    raise RuntimeError("后台生图已完成但未返回图片地址")
+                filename = f"img_{uuid.uuid4().hex[:12]}.png"
+                out_path = STORAGE_DIR / "images" / filename
+                _save_png(_check(await client.get(img_url)).content, out_path)
+                return f"/media/images/{filename}"
+            msg = err.get("message") if isinstance(err, dict) else str(err)
+            raise RuntimeError(f"生图失败：{msg}")
+
+        items = data.get("data") if isinstance(data, dict) else None
+        if not items:
+            raise RuntimeError(f"生图接口未返回图片数据：{str(data)[:220]}")
+        item = items[0]
         filename = f"img_{uuid.uuid4().hex[:12]}.png"
         out_path = STORAGE_DIR / "images" / filename
         if item.get("b64_json"):
@@ -838,6 +944,14 @@ async def generate_video_with_model(
             payload[img_field] = ref_data_uri
 
     payload.update(extra)
+
+    # 优先匹配统一 /v1/tasks/{task_id} 协议的聚合中转站，避免托管的同名模型被误判为单一官方端点
+    if _is_unified_gateway(base_url):
+        data = await _gateway_video(base_url, headers, model_cfg.model_name, full_prompt,
+                                    duration_sec, aspect_ratio, ref_data_uri, extra)
+        filename = f"vid_{uuid.uuid4().hex[:12]}.mp4"
+        (STORAGE_DIR / "videos" / filename).write_bytes(data)
+        return f"/media/videos/{filename}"
 
     if (model_cfg.model_name or "").lower().startswith(("happywan", "wan3")):
         data = await _happywan_video(base_url, headers, model_cfg.model_name, full_prompt,
@@ -989,7 +1103,7 @@ async def test_model_connection(model_cfg: Any) -> Dict[str, Any]:
     if not model_cfg.base_url:
         return {"ok": False, "message": "请先填写接口地址（Base URL）"}
 
-    base_url = _normalize_base_url(model_cfg.base_url)
+    base_url = _gateway_v1(model_cfg.base_url) if _is_unified_gateway(model_cfg.base_url) else _normalize_base_url(model_cfg.base_url)
     models_url = f"{base_url}/models"
     headers = {"Authorization": f"Bearer {model_cfg.api_key or 'none'}"}
     try:
