@@ -176,6 +176,26 @@ class CanvasMeta(Base):
     project = relationship("Project", back_populates="canvas_meta")
 
 
+class LibraryItem(Base):
+    """跨项目全局公共资产库（角色/场景/道具/图片/视频/音频永久复用）。"""
+
+    __tablename__ = "library_items"
+
+    id = Column(Integer, primary_key=True, index=True)
+    # character | scene | prop | image | video | audio
+    asset_type = Column(String(40), nullable=False, index=True, default="character")
+    name = Column(String(200), nullable=False)
+    badge = Column(String(80), default="")
+    tags = Column(String(200), default="")
+    description = Column(Text, default="")
+    prompt = Column(Text, default="")
+    variants_json = Column(Text, default="[]")
+    image_url = Column(String(500), default="")
+    media_url = Column(String(500), default="")
+    created_at = Column(DateTime, default=now_utc)
+    updated_at = Column(DateTime, default=now_utc, onupdate=now_utc)
+
+
 def get_db():
     db = SessionLocal()
     try:

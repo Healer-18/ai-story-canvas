@@ -118,4 +118,19 @@ export interface ProjectDetail {
   exports: ExportJob[]
 }
 
-export type ActiveView = 'assets' | 'canvas' | 'storyboard' | 'studio' | 'editor'
+export interface LibraryItem {
+  id: number
+  asset_type: 'character' | 'scene' | 'prop' | 'image' | 'video' | 'audio'
+  name: string
+  badge: string
+  tags: string
+  description: string
+  prompt: string
+  variants: string[]
+  image_url: string
+  media_url: string
+  created_at: string
+  updated_at: string
+}
+
+export type ActiveView = 'assets' | 'library' | 'canvas' | 'storyboard' | 'studio' | 'editor'

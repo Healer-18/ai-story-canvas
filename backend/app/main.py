@@ -14,7 +14,7 @@ from .config import BASE_DIR, CORS_ORIGINS, FFMPEG_PATH, STORAGE_DIR
 from .db import Asset, ChatMessage, ExportJob, ModelConfig, Project, SessionLocal, Shot, init_db
 from .musetalk_runner import check_musetalk_status
 from .providers import DEFAULT_STYLES
-from .routers import assets, canvas, export, models, projects
+from .routers import assets, canvas, export, library, models, projects
 
 
 def _reset_stale_running_jobs():
@@ -307,6 +307,7 @@ app.mount("/media", StaticFiles(directory=str(STORAGE_DIR)), name="media")
 
 app.include_router(projects.router)
 app.include_router(assets.router)
+app.include_router(library.router)
 app.include_router(models.router)
 app.include_router(canvas.router)
 app.include_router(export.router)

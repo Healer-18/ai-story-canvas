@@ -15,7 +15,7 @@ from ..config import (
     STORAGE_DIR,
     cleanup_media_files,
 )
-from ..db import Asset, ModelConfig, Project, Shot, get_db
+from ..db import Asset, LibraryItem, ModelConfig, Project, Shot, get_db
 from ..musetalk_runner import check_musetalk_status, run_musetalk_lipsync
 from ..providers import (
     generate_image_with_model,
@@ -107,6 +107,8 @@ async def _save_upload_file(
 def _is_url_still_referenced(db: Session, url: str) -> bool:
     if not url:
         return False
+    if db.query(LibraryItem).filter((LibraryItem.image_url == url) | (LibraryItem.media_url == url)).first():
+        return True
     if db.query(Asset).filter((Asset.image_url == url) | (Asset.media_url == url)).first():
         return True
     if db.query(Shot).filter((Shot.image_url == url) | (Shot.video_url == url) | (Shot.audio_url == url)).first():

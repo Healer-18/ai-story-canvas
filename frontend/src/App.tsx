@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
+  Bookmark,
   CheckCircle2,
   Clapperboard,
   Cpu,
@@ -21,11 +22,12 @@ import { AssetsView } from './components/AssetsView'
 import { BusyBar } from './components/BusyBar'
 import { CanvasView } from './components/CanvasView'
 import { EditorView } from './components/EditorView'
+import { LibraryView } from './components/LibraryView'
 import { ModelManagerModal } from './components/ModelManagerModal'
 import { RightAgentPanel } from './components/RightAgentPanel'
 import { StoryboardView } from './components/StoryboardView'
 import { StudioView } from './components/StudioView'
-import type { ActiveView, ModelConfig, ModelPreset, Project, ProjectDetail } from './types'
+import type { ActiveView, LibraryItem, ModelConfig, ModelPreset, Project, ProjectDetail } from './types'
 
 const BrandLogoY: React.FC<{ className?: string }> = ({ className = 'h-9 w-9' }) => (
   <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" className={className}>
@@ -58,6 +60,7 @@ export function App() {
   const [detail, setDetail] = useState<ProjectDetail | null>(null)
   const [models, setModels] = useState<ModelConfig[]>([])
   const [presets, setPresets] = useState<ModelPreset[]>([])
+  const [libraryItems, setLibraryItems] = useState<LibraryItem[]>([])
   const [view, setView] = useState<ActiveView>('assets')
   const [modelsOpen, setModelsOpen] = useState(false)
   const [refreshToken, setRefreshToken] = useState(0)
@@ -96,6 +99,11 @@ export function App() {
     setPresets(pList)
   }, [])
 
+  const loadLibrary = useCallback(async () => {
+    const list = await api.listLibrary()
+    setLibraryItems(list)
+  }, [])
+
   const loadDetail = useCallback(async (pid: number) => {
     const d = await api.getProjectDetail(pid)
     setDetail(d)
@@ -111,8 +119,8 @@ export function App() {
   }, [])
 
   useEffect(() => {
-    Promise.all([loadProjects(), loadModels()]).catch((err) => showToast(`连接后端失败：${err.message}`, true))
-  }, [loadProjects, loadModels, showToast])
+    Promise.all([loadProjects(), loadModels(), loadLibrary()]).catch((err) => showToast(`连接后端失败：${err.message}`, true))
+  }, [loadProjects, loadModels, loadLibrary, showToast])
 
   useEffect(() => {
     if (activeProjectId != null) {
@@ -187,6 +195,7 @@ export function App() {
 
   const navItems = [
     { id: 'assets' as const, label: '资产库', count: assetCount, icon: LayoutGrid },
+    { id: 'library' as const, label: '素材库', count: libraryItems.length || null, icon: Bookmark },
     { id: 'canvas' as const, label: '画布', count: null, icon: GitBranch },
     { id: 'storyboard' as const, label: '分镜', count: shotCount, icon: FolderOpen },
     { id: 'studio' as const, label: '生成台', count: null, icon: Wand2 },
@@ -419,7 +428,17 @@ export function App() {
                 models={models}
                 exportCount={detail.exports.length}
                 onRefresh={refreshAll}
+                onRefreshLibrary={loadLibrary}
                 onSwitchView={setView}
+                onToast={showToast}
+              />
+            ) : view === 'library' ? (
+              <LibraryView
+                projectId={detail.project.id}
+                projectName={detail.project.name}
+                items={libraryItems}
+                onRefreshLibrary={loadLibrary}
+                onRefreshProject={refreshAll}
                 onToast={showToast}
               />
             ) : view === 'canvas' ? (

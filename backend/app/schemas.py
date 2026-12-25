@@ -160,3 +160,25 @@ class ExportCreateRequest(BaseModel):
     burn_subtitles: bool = True
     transition: str = "none"
     bgm_volume: float = 0.18
+
+
+class LibraryItemCreate(BaseModel):
+    asset_type: str = "character"
+    name: str
+    badge: str = ""
+    tags: str = ""
+    description: str = ""
+    prompt: str = ""
+    variants: List[str] = Field(default_factory=list)
+    image_url: str = ""
+    media_url: str = ""
+
+
+class LibraryItemUpdate(BaseModel):
+    asset_type: Optional[str] = None
+    name: Optional[str] = None
+    badge: Optional[str] = None
+    tags: Optional[str] = None
+    description: Optional[str] = None
+    prompt: Optional[str] = None
+    variants: Optional[List[str]] = None

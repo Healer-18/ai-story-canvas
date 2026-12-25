@@ -1,7 +1,7 @@
 import json
 from typing import Any, Dict
 
-from .db import Asset, ChatMessage, ExportJob, ModelConfig, Project, Shot
+from .db import Asset, ChatMessage, ExportJob, LibraryItem, ModelConfig, Project, Shot
 
 
 def mask_key(key: str) -> str:
@@ -120,4 +120,21 @@ def serialize_export(e: ExportJob) -> Dict[str, Any]:
         "log": e.log,
         "error_message": e.error_message,
         "created_at": e.created_at.isoformat() if e.created_at else "",
+    }
+
+
+def serialize_library_item(item: LibraryItem) -> Dict[str, Any]:
+    return {
+        "id": item.id,
+        "asset_type": item.asset_type,
+        "name": item.name,
+        "badge": item.badge,
+        "tags": item.tags,
+        "description": item.description,
+        "prompt": item.prompt,
+        "variants": json.loads(item.variants_json or "[]"),
+        "image_url": item.image_url,
+        "media_url": item.media_url,
+        "created_at": item.created_at.isoformat() if item.created_at else "",
+        "updated_at": item.updated_at.isoformat() if item.updated_at else "",
     }

@@ -14,7 +14,7 @@ from ..config import (
     STORAGE_DIR,
     cleanup_media_files,
 )
-from ..db import Asset, ChatMessage, ExportJob, ModelConfig, Project, Shot, get_db
+from ..db import Asset, ChatMessage, ExportJob, LibraryItem, ModelConfig, Project, Shot, get_db
 from ..providers import DEFAULT_STYLES, generate_chat_reply, parse_script_with_model
 from ..schemas import (
     ChatSendRequest,
@@ -143,7 +143,14 @@ def delete_project(project_id: int, db: Session = Depends(get_db)):
 
     db.delete(p)
     db.commit()
-    cleanup_media_files(media_urls)
+    # 跳过仍被全局公共素材库或其他项目引用的本地文件，避免误删
+    safe_to_delete = []
+    for u in set(u for u in media_urls if u):
+        in_lib = db.query(LibraryItem).filter((LibraryItem.image_url == u) | (LibraryItem.media_url == u)).first()
+        in_asset = db.query(Asset).filter((Asset.image_url == u) | (Asset.media_url == u)).first()
+        if not in_lib and not in_asset:
+            safe_to_delete.append(u)
+    cleanup_media_files(safe_to_delete)
     return {"ok": True}
 
 

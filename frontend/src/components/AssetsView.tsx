@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
+  BookmarkPlus,
   Film,
   Image as ImageIcon,
   Loader2,
@@ -24,6 +25,7 @@ interface Props {
   models: ModelConfig[]
   exportCount: number
   onRefresh: () => Promise<void>
+  onRefreshLibrary: () => Promise<void>
   onSwitchView: (view: ActiveView) => void
   onToast: (text: string, isErr?: boolean) => void
 }
@@ -46,6 +48,7 @@ export const AssetsView: React.FC<Props> = ({
   models,
   exportCount,
   onRefresh,
+  onRefreshLibrary,
   onSwitchView,
   onToast,
 }) => {
@@ -164,6 +167,16 @@ export const AssetsView: React.FC<Props> = ({
     setGenMode(a.asset_type === 'video' ? (a.image_url ? 'image_to_video' : 'text_to_video') : a.image_url ? 'image_to_image' : 'text_to_image')
     setRefImageUrl(a.image_url || '')
     setSelectedModelId('')
+  }
+
+  const handleSaveToLibrary = async (asset: Asset) => {
+    try {
+      const res = await api.saveAssetToLibrary(asset.id)
+      await onRefreshLibrary()
+      onToast(res.updated ? `已更新公共素材库中的「${asset.name}」` : `已将「${asset.name}」收藏到全局公共素材库`)
+    } catch (err: any) {
+      onToast(err.message || '收藏失败', true)
+    }
   }
 
   const imageModels = models.filter((m) => m.capability === 'image')
@@ -411,6 +424,15 @@ export const AssetsView: React.FC<Props> = ({
                             </div>
                           </div>
                           <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                            {a.asset_type !== 'script' && (
+                              <button
+                                onClick={() => handleSaveToLibrary(a)}
+                                className="rounded-full border border-white/15 bg-black/55 p-1.5 text-teal-300 backdrop-blur-md transition hover:bg-teal-400 hover:text-black"
+                                title="一键收藏到全局公共素材库（跨项目复用）"
+                              >
+                                <BookmarkPlus className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                             <button
                               onClick={() => openEditor(a)}
                               className="rounded-full border border-white/15 bg-black/55 p-1.5 text-gray-200 backdrop-blur-md transition hover:bg-white hover:text-black"

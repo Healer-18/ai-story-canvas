@@ -1,4 +1,4 @@
-import type { Asset, ExportJob, ModelConfig, ModelPreset, Project, ProjectDetail, Shot } from './types'
+import type { Asset, ExportJob, LibraryItem, ModelConfig, ModelPreset, Project, ProjectDetail, Shot } from './types'
 
 async function req<T>(url: string, options?: RequestInit): Promise<T> {
   const slow = options?.method === 'POST' && /generate|lipsync|export/.test(url)
@@ -165,4 +165,32 @@ export const api = {
     projectId: number,
     payload: { resolution: string; burn_subtitles: boolean; transition: string; bgm_volume: number },
   ) => req<ExportJob>(`/api/projects/${projectId}/export`, { method: 'POST', body: JSON.stringify(payload) }),
+
+  // 跨项目全局公共素材库
+  listLibrary: (assetType?: string) =>
+    req<LibraryItem[]>(assetType && assetType !== 'all' ? `/api/library?asset_type=${encodeURIComponent(assetType)}` : '/api/library'),
+  createLibraryItem: (payload: Partial<LibraryItem>) =>
+    req<LibraryItem>('/api/library', { method: 'POST', body: JSON.stringify(payload) }),
+  uploadLibraryFile: (file: File, opts: { asset_type?: string; name?: string; tags?: string; description?: string; prompt?: string } = {}) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    if (opts.asset_type) fd.append('asset_type', opts.asset_type)
+    if (opts.name) fd.append('name', opts.name)
+    if (opts.tags) fd.append('tags', opts.tags)
+    if (opts.description) fd.append('description', opts.description)
+    if (opts.prompt) fd.append('prompt', opts.prompt)
+    return req<LibraryItem>('/api/library/upload', { method: 'POST', body: fd })
+  },
+  saveAssetToLibrary: (assetId: number) =>
+    req<{ updated: boolean; item: LibraryItem }>(`/api/library/from-asset/${assetId}`, { method: 'POST' }),
+  importLibraryToProject: (itemId: number, projectId: number) =>
+    req<Asset>(`/api/library/${itemId}/import-to/${projectId}`, { method: 'POST' }),
+  updateLibraryItem: (itemId: number, payload: Partial<LibraryItem>) =>
+    req<LibraryItem>(`/api/library/${itemId}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  uploadLibraryItemImage: (itemId: number, file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return req<LibraryItem>(`/api/library/${itemId}/upload-image`, { method: 'POST', body: fd })
+  },
+  deleteLibraryItem: (itemId: number) => req<{ ok: boolean }>(`/api/library/${itemId}`, { method: 'DELETE' }),
 }
