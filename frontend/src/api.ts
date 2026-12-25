@@ -1,4 +1,4 @@
-import type { Asset, ExportJob, LibraryItem, ModelConfig, ModelPreset, Project, ProjectDetail, Shot } from './types'
+import type { Asset, ExportJob, LibraryItem, ModelConfig, ModelPreset, Project, ProjectDetail, Shot, TtsVoice } from './types'
 
 async function req<T>(url: string, options?: RequestInit): Promise<T> {
   const slow = options?.method === 'POST' && /generate|lipsync|export/.test(url)
@@ -87,6 +87,9 @@ export const api = {
     id: number,
     payload: { model_config_id?: number | null; prompt_override?: string } = {},
   ) => req<Asset>(`/api/assets/${id}/generate-turnaround`, { method: 'POST', body: JSON.stringify(payload) }),
+  selectAssetHistory: (id: number, url: string) =>
+    req<Asset>(`/api/assets/${id}/select-history`, { method: 'POST', body: JSON.stringify({ url, kind: 'image' }) }),
+  listTtsVoices: () => req<TtsVoice[]>('/api/tts/voices'),
 
   // 分镜
   createShot: (projectId: number, payload: Partial<Shot>) =>
@@ -96,6 +99,10 @@ export const api = {
   deleteShot: (id: number) => req<{ ok: boolean }>(`/api/shots/${id}`, { method: 'DELETE' }),
   reorderShots: (projectId: number, shot_ids: number[]) =>
     req<Shot[]>(`/api/projects/${projectId}/shots/reorder`, { method: 'POST', body: JSON.stringify({ shot_ids }) }),
+  selectShotHistory: (id: number, url: string, kind: 'image' | 'video') =>
+    req<Shot>(`/api/shots/${id}/select-history`, { method: 'POST', body: JSON.stringify({ url, kind }) }),
+  usePrevShotTail: (id: number) =>
+    req<Shot>(`/api/shots/${id}/use-prev-tail`, { method: 'POST' }),
   generateShotImage: (
     id: number,
     payload: { model_config_id?: number | null; prompt_override?: string; ref_image_url?: string; mode?: string } = {},
@@ -167,7 +174,15 @@ export const api = {
   // 一键成片导出
   createExport: (
     projectId: number,
-    payload: { resolution: string; burn_subtitles: boolean; transition: string; bgm_volume: number },
+    payload: {
+      resolution: string
+      burn_subtitles: boolean
+      subtitle_style?: string
+      subtitle_position?: string
+      subtitle_font_size?: number
+      transition: string
+      bgm_volume: number
+    },
   ) => req<ExportJob>(`/api/projects/${projectId}/export`, { method: 'POST', body: JSON.stringify(payload) }),
 
   // 跨项目全局公共素材库

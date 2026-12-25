@@ -1037,21 +1037,37 @@ async def generate_video_with_model(
         return f"/media/videos/{filename}"
 
 
+# 内置精选中文拟真免费配音音色库（微软 Edge 神经网络语音，支持角色独立绑定）
+EDGE_TTS_VOICES = [
+    {"id": "zh-CN-YunxiNeural", "name": "云希（青年男声）", "desc": "自然流畅，适合男主/旁白"},
+    {"id": "zh-CN-YunjianNeural", "name": "云健（沉稳硬汉）", "desc": "低沉有力，适合反派/大佬/解说"},
+    {"id": "zh-CN-YunyangNeural", "name": "云扬（专业播音）", "desc": "大气清晰，适合旁白/新闻/专家"},
+    {"id": "zh-CN-YunxiaNeural", "name": "云夏（少年清朗）", "desc": "年轻有活力，适合青年配角"},
+    {"id": "zh-CN-XiaoxiaoNeural", "name": "晓晓（温暖女声）", "desc": "自然细腻，适合女主/情感独白"},
+    {"id": "zh-CN-XiaoyiNeural", "name": "晓伊（活泼灵动）", "desc": "俏皮明快，适合网红/年轻女生"},
+    {"id": "zh-CN-XiaohanNeural", "name": "晓涵（知性温柔）", "desc": "大方沉静，适合职场女性/顾问"},
+    {"id": "zh-CN-XiaomengNeural", "name": "晓梦（甜美女声）", "desc": "温柔甜美，适合轻快剧情女角"},
+]
+
+
 async def generate_tts_with_model(
     text: str,
     model_cfg: Optional[Any],
     fallback_duration: float = 3.5,
+    voice_override: str = "",
 ) -> Tuple[str, float]:
     content = (text or "").strip()
     if not content:
         return await asyncio.to_thread(_generate_silent_audio, fallback_duration)
+
+    override = (voice_override or "").strip()
 
     # 1. OpenAI 兼容语音接口
     if model_cfg and model_cfg.provider_type == "openai_compatible" and model_cfg.base_url:
         base_url = _normalize_base_url(model_cfg.base_url)
         endpoint = base_url if base_url.endswith("/audio/speech") else f"{base_url}/audio/speech"
         extra = json.loads(model_cfg.extra_json or "{}")
-        voice = extra.get("voice", "alloy") if isinstance(extra, dict) else "alloy"
+        voice = override or (extra.get("voice", "alloy") if isinstance(extra, dict) else "alloy")
         headers = {
             "Authorization": f"Bearer {model_cfg.api_key or 'none'}",
             "Content-Type": "application/json",
@@ -1074,12 +1090,14 @@ async def generate_tts_with_model(
     if model_cfg and model_cfg.provider_type == "demo":
         return await asyncio.to_thread(_generate_silent_audio, fallback_duration)
 
-    # 3. 免费 Edge TTS 中文拟真配音（失败时直接明确报错，不再偷偷返回静音误导用户）
+    # 3. 免费 Edge TTS 中文拟真配音（优先采用角色专属绑定音色）
     try:
         import edge_tts
 
         voice_name = "zh-CN-YunxiNeural"
-        if model_cfg and model_cfg.model_name and model_cfg.model_name.startswith("zh-"):
+        if override.startswith("zh-"):
+            voice_name = override
+        elif model_cfg and model_cfg.model_name and model_cfg.model_name.startswith("zh-"):
             voice_name = model_cfg.model_name
         filename = f"aud_{uuid.uuid4().hex[:12]}.mp3"
         out_path = STORAGE_DIR / "audio" / filename

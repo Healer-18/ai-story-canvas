@@ -87,6 +87,79 @@ def _mix_bgm_only(merged_path: Path, bgm_path: Path, bgm_volume: float, out_path
     return proc.returncode == 0
 
 
+def extract_last_frame(video_rel_url: str) -> str:
+    """使用 FFmpeg 精准提取视频最后一帧并保存为 PNG，供下一镜首尾帧无缝衔接。"""
+    src = _rel_to_abs(video_rel_url)
+    if not src or not src.exists():
+        raise FileNotFoundError("找不到上一镜的视频文件，无法提取尾帧")
+    filename = f"tail_{uuid.uuid4().hex[:12]}.png"
+    out_path = STORAGE_DIR / "images" / filename
+    cmd = [
+        FFMPEG_PATH,
+        "-y",
+        "-sseof",
+        "-0.15",
+        "-i",
+        str(src),
+        "-update",
+        "1",
+        "-frames:v",
+        "1",
+        str(out_path),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=45)
+    if proc.returncode != 0 or not out_path.exists():
+        # 部分极短视频回退从头抽最后一帧
+        fallback = [FFMPEG_PATH, "-y", "-i", str(src), "-vf", "select=gte(n\\,0)", "-frames:v", "1", str(out_path)]
+        proc2 = subprocess.run(fallback, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=45)
+        if proc2.returncode != 0 or not out_path.exists():
+            raise RuntimeError(f"提取视频尾帧失败：{(proc.stderr or proc2.stderr)[-260:]}")
+    return f"/media/images/{filename}"
+
+
+def _build_subtitle_style(
+    font_name: str,
+    subtitle_style: str,
+    subtitle_position: str,
+    font_size: int,
+    h: int,
+    w: int,
+) -> str:
+    sz = max(14, min(36, int(font_size or (20 if h > w else 22))))
+    pos = (subtitle_position or "bottom").lower()
+    if pos == "top":
+        align, margin_v = 6, 42
+    elif pos == "middle":
+        align, margin_v = 2, 110 if h > w else 86
+    else:
+        align, margin_v = 2, 36
+
+    st = (subtitle_style or "classic_white").lower()
+    if st == "drama_yellow":
+        # 短剧高亮金黄（ASS BGR 颜色：&H0000E5FF）+ 粗黑描边
+        return (
+            f"FontName={font_name},FontSize={sz},Bold=1,PrimaryColour=&H0000E5FF,"
+            f"OutlineColour=&H00000000,BorderStyle=1,Outline=2.5,Shadow=1,Alignment={align},MarginV={margin_v}"
+        )
+    if st == "cinema_box":
+        # 电影半透明黑底字幕条
+        return (
+            f"FontName={font_name},FontSize={sz},PrimaryColour=&H00FFFFFF,"
+            f"BackColour=&H88000000,OutlineColour=&H88000000,BorderStyle=3,Outline=6,Shadow=0,Alignment={align},MarginV={margin_v}"
+        )
+    if st == "clean_minimal":
+        # 极简细白影院风
+        return (
+            f"FontName={font_name},FontSize={sz},PrimaryColour=&H00F4F6FB,"
+            f"OutlineColour=&H0012151E,BorderStyle=1,Outline=1,Shadow=0,Alignment={align},MarginV={margin_v}"
+        )
+    # 默认 classic_white 影视经典白字黑边
+    return (
+        f"FontName={font_name},FontSize={sz},PrimaryColour=&H00FFFFFF,"
+        f"OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,Alignment={align},MarginV={margin_v}"
+    )
+
+
 def build_final_mp4(
     project: Any,
     shots: List[Any],
@@ -94,6 +167,9 @@ def build_final_mp4(
     burn_subtitles: bool = True,
     transition: str = "none",
     bgm_volume: float = 0.18,
+    subtitle_style: str = "classic_white",
+    subtitle_position: str = "bottom",
+    subtitle_font_size: int = 22,
 ) -> Tuple[str, str, float, str]:
     """使用 FFmpeg 按分镜顺序一键剪辑合成完整 MP4（视频/图转视频 + 配音/原声 + 字幕 + BGM）。"""
     if not shots:
@@ -259,14 +335,17 @@ def build_final_mp4(
                 elif CJK_FONT_PATH and "simhei" in CJK_FONT_PATH.lower():
                     font_name = "SimHei"
                 esc_srt = _escape_sub_path(srt_out_path)
-                font_size = 20 if h > w else 22
-                style_str = (
-                    f"FontName={font_name},FontSize={font_size},PrimaryColour=&H00FFFFFF,"
-                    f"OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,MarginV=36"
+                style_str = _build_subtitle_style(
+                    font_name=font_name,
+                    subtitle_style=subtitle_style,
+                    subtitle_position=subtitle_position,
+                    font_size=subtitle_font_size,
+                    h=h,
+                    w=w,
                 )
                 filter_complex_parts.append(f"[0:v]subtitles='{esc_srt}':force_style='{style_str}'[vout]")
                 v_map = "[vout]"
-                logs.append("已开启字幕烧录")
+                logs.append(f"已开启字幕烧录（样式：{subtitle_style}，位置：{subtitle_position}，字号：{subtitle_font_size}）")
 
             if has_bgm:
                 cmd += ["-stream_loop", "-1", "-i", str(bgm_path)]

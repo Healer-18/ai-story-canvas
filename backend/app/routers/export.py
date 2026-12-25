@@ -40,6 +40,7 @@ async def create_export(
         status="running",
         resolution=payload.resolution or "1080x1920",
         burn_subtitles=payload.burn_subtitles,
+        subtitle_style=payload.subtitle_style or "classic_white",
         transition=payload.transition or "none",
         bgm_volume=payload.bgm_volume,
     )
@@ -56,6 +57,9 @@ async def create_export(
             job.burn_subtitles,
             job.transition,
             job.bgm_volume,
+            payload.subtitle_style or "classic_white",
+            payload.subtitle_position or "bottom",
+            payload.subtitle_font_size or 22,
         )
         job.status = "done"
         job.output_url = out_url

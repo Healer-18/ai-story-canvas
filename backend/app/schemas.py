@@ -49,8 +49,14 @@ class AssetUpdate(BaseModel):
     description: Optional[str] = None
     prompt: Optional[str] = None
     variants: Optional[List[str]] = None
+    voice_name: Optional[str] = None
     canvas_x: Optional[float] = None
     canvas_y: Optional[float] = None
+
+
+class HistorySelectRequest(BaseModel):
+    url: str
+    kind: str = "image"  # image | video
 
 
 class AssetGenerateRequest(BaseModel):
@@ -118,6 +124,7 @@ class ShotUpdate(BaseModel):
     visual_prompt: Optional[str] = None
     camera_motion: Optional[str] = None
     linked_asset_ids: Optional[List[int]] = None
+    speaker_asset_id: Optional[int] = None
 
 
 class ShotReorderRequest(BaseModel):
@@ -158,6 +165,9 @@ class CanvasPositionsRequest(BaseModel):
 class ExportCreateRequest(BaseModel):
     resolution: str = "1080x1920"
     burn_subtitles: bool = True
+    subtitle_style: str = "classic_white"  # classic_white | drama_yellow | cinema_box | clean_minimal
+    subtitle_position: str = "bottom"  # bottom | middle | top
+    subtitle_font_size: int = 22
     transition: str = "none"
     bgm_volume: float = 0.18
 
@@ -170,6 +180,7 @@ class LibraryItemCreate(BaseModel):
     description: str = ""
     prompt: str = ""
     variants: List[str] = Field(default_factory=list)
+    voice_name: str = ""
     image_url: str = ""
     media_url: str = ""
 
@@ -182,3 +193,4 @@ class LibraryItemUpdate(BaseModel):
     description: Optional[str] = None
     prompt: Optional[str] = None
     variants: Optional[List[str]] = None
+    voice_name: Optional[str] = None

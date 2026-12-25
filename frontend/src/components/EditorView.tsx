@@ -23,9 +23,19 @@ function fmtSec(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
+const SUBTITLE_STYLES: { id: 'classic_white' | 'drama_yellow' | 'cinema_box' | 'clean_minimal'; label: string }[] = [
+  { id: 'classic_white', label: '经典白字黑边' },
+  { id: 'drama_yellow', label: '短剧高亮黄' },
+  { id: 'cinema_box', label: '电影黑底条' },
+  { id: 'clean_minimal', label: '极简细白' },
+]
+
 export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRefresh, onToast }) => {
   const [resolution, setResolution] = useState(defaultResolutionForRatio(project.aspect_ratio))
   const [burnSubtitles, setBurnSubtitles] = useState(true)
+  const [subtitleStyle, setSubtitleStyle] = useState<'classic_white' | 'drama_yellow' | 'cinema_box' | 'clean_minimal'>('classic_white')
+  const [subtitlePosition, setSubtitlePosition] = useState<'bottom' | 'middle' | 'top'>('bottom')
+  const [subtitleFontSize, setSubtitleFontSize] = useState(22)
   const [transition, setTransition] = useState<'none' | 'fade'>('fade')
   const [bgmVolume, setBgmVolume] = useState(0.18)
   const [busy, setBusy] = useState(false)
@@ -58,6 +68,9 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
       const job = await api.createExport(project.id, {
         resolution,
         burn_subtitles: burnSubtitles,
+        subtitle_style: subtitleStyle,
+        subtitle_position: subtitlePosition,
+        subtitle_font_size: subtitleFontSize,
         transition,
         bgm_volume: bgmVolume,
       })
@@ -185,6 +198,81 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
                   <input type="checkbox" checked={burnSubtitles} onChange={(e) => setBurnSubtitles(e.target.checked)} />
                   <Subtitles className="h-3.5 w-3.5 text-emerald-400" /> 自动烧录中文字幕
                 </label>
+
+                {burnSubtitles && (
+                  <div className="space-y-2 rounded-xl border border-line bg-[#090c14] p-2.5">
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {SUBTITLE_STYLES.map((st) => (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => setSubtitleStyle(st.id)}
+                          className={`rounded-lg border px-2 py-1 text-[10px] transition ${
+                            subtitleStyle === st.id
+                              ? 'border-emerald-400/60 bg-emerald-500/20 font-semibold text-white'
+                              : 'border-line bg-white/[0.03] text-gray-400 hover:text-white'
+                          }`}
+                        >
+                          {st.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <div className="grid grid-cols-3 gap-1 rounded-lg border border-line bg-[#06080f] p-0.5 text-[10px]">
+                        {(
+                          [
+                            ['bottom', '底部'],
+                            ['middle', '中下'],
+                            ['top', '顶部'],
+                          ] as const
+                        ).map(([pos, label]) => (
+                          <button
+                            key={pos}
+                            type="button"
+                            onClick={() => setSubtitlePosition(pos)}
+                            className={`rounded-md px-1.5 py-0.5 transition ${
+                              subtitlePosition === pos ? 'bg-white font-semibold text-black' : 'text-gray-400 hover:text-white'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      <input
+                        type="range"
+                        min={14}
+                        max={36}
+                        step={1}
+                        value={subtitleFontSize}
+                        onChange={(e) => setSubtitleFontSize(Number(e.target.value))}
+                        className="flex-1 accent-emerald-400"
+                        title="字幕字号"
+                      />
+                      <span className="w-8 text-right font-mono text-[10px] text-gray-300 tabular-nums">{subtitleFontSize}px</span>
+                    </div>
+                    {/* 字幕实时风格预览条 */}
+                    <div
+                      className={`flex h-14 items-center justify-center rounded-lg border border-white/10 bg-gradient-to-b from-[#131926] to-[#080b12] px-2 ${
+                        subtitlePosition === 'top' ? 'items-start pt-1.5' : subtitlePosition === 'bottom' ? 'items-end pb-1.5' : 'items-center'
+                      }`}
+                    >
+                      <span
+                        style={{ fontSize: `${Math.max(11, Math.min(18, Math.round(subtitleFontSize * 0.62)))}px` }}
+                        className={`max-w-full truncate px-2 py-0.5 leading-tight ${
+                          subtitleStyle === 'drama_yellow'
+                            ? 'font-extrabold text-[#ffe500] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]'
+                            : subtitleStyle === 'cinema_box'
+                              ? 'rounded bg-black/75 font-medium text-white'
+                              : subtitleStyle === 'clean_minimal'
+                                ? 'font-normal tracking-wide text-gray-100'
+                                : 'font-semibold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]'
+                        }`}
+                      >
+                        {(shots[0]?.dialogue || '别动！你以为发跨境货只需要订舱？').slice(0, 18)}
+                      </span>
+                    </div>
+                  </div>
+                )}
 
                 <div className="rounded-xl border border-line bg-[#090c14] p-3">
                   <div className="mb-1.5 flex items-center justify-between text-gray-300">

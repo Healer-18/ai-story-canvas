@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime, timezone
 import json
 import uuid
 from pathlib import Path
@@ -16,8 +17,10 @@ from ..config import (
     cleanup_media_files,
 )
 from ..db import Asset, LibraryItem, ModelConfig, Project, Shot, get_db
+from ..ffmpeg_engine import extract_last_frame
 from ..musetalk_runner import check_musetalk_status, run_musetalk_lipsync
 from ..providers import (
+    EDGE_TTS_VOICES,
     generate_image_with_model,
     generate_tts_with_model,
     generate_video_with_model,
@@ -27,6 +30,7 @@ from ..schemas import (
     AssetGenerateRequest,
     AssetUpdate,
     BatchGenerateRequest,
+    HistorySelectRequest,
     ShotCreate,
     ShotLipsyncRequest,
     ShotReorderRequest,
@@ -104,18 +108,89 @@ async def _save_upload_file(
     return f"/media/{subdir}/{filename}", file.filename or filename
 
 
+def _push_history(existing_json: str, new_url: str, prev_url: str = "", label: str = "") -> str:
+    """记录最近 10 个生成历史版本，方便抽卡后一键无损切回。"""
+    try:
+        items = json.loads(existing_json or "[]")
+        if not isinstance(items, list):
+            items = []
+    except Exception:
+        items = []
+    ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
+    seen = {it.get("url") for it in items if isinstance(it, dict) and it.get("url")}
+    if prev_url and prev_url != new_url and prev_url not in seen:
+        items.insert(0, {"url": prev_url, "label": "旧版本", "ts": ts})
+        seen.add(prev_url)
+    if new_url:
+        items = [it for it in items if isinstance(it, dict) and it.get("url") != new_url]
+        items.insert(0, {"url": new_url, "label": label or "生成版本", "ts": ts})
+    return json.dumps(items[:10], ensure_ascii=False)
+
+
+def _extract_history_urls(raw_json: str) -> list[str]:
+    try:
+        items = json.loads(raw_json or "[]")
+        if isinstance(items, list):
+            return [str(it.get("url")) for it in items if isinstance(it, dict) and it.get("url")]
+    except Exception:
+        pass
+    return []
+
+
+def _resolve_shot_voice(db: Session, shot: Shot) -> str:
+    """优先使用分镜指定的说话角色音色，其次取首个已绑定音色的关联角色。"""
+    speaker_id = getattr(shot, "speaker_asset_id", 0) or 0
+    if speaker_id:
+        sp = db.query(Asset).filter(Asset.id == speaker_id).first()
+        if sp and getattr(sp, "voice_name", ""):
+            return sp.voice_name
+    try:
+        linked_ids = json.loads(shot.linked_asset_ids_json or "[]")
+    except Exception:
+        linked_ids = []
+    if linked_ids:
+        chars = (
+            db.query(Asset)
+            .filter(Asset.id.in_(linked_ids), Asset.asset_type == "character")
+            .all()
+        )
+        by_id = {c.id: c for c in chars}
+        for lid in linked_ids:
+            c = by_id.get(lid)
+            if c and getattr(c, "voice_name", ""):
+                return c.voice_name
+    return ""
+
+
 def _is_url_still_referenced(db: Session, url: str) -> bool:
     if not url:
         return False
     if db.query(LibraryItem).filter((LibraryItem.image_url == url) | (LibraryItem.turnaround_url == url) | (LibraryItem.media_url == url)).first():
         return True
-    if db.query(Asset).filter((Asset.image_url == url) | (Asset.turnaround_url == url) | (Asset.media_url == url)).first():
+    if db.query(Asset).filter(
+        (Asset.image_url == url)
+        | (Asset.turnaround_url == url)
+        | (Asset.media_url == url)
+        | (Asset.image_history_json.contains(url))
+    ).first():
         return True
-    if db.query(Shot).filter((Shot.image_url == url) | (Shot.video_url == url) | (Shot.audio_url == url)).first():
+    if db.query(Shot).filter(
+        (Shot.image_url == url)
+        | (Shot.video_url == url)
+        | (Shot.audio_url == url)
+        | (Shot.image_history_json.contains(url))
+        | (Shot.video_history_json.contains(url))
+    ).first():
         return True
     if db.query(Project).filter(Project.bgm_url == url).first():
         return True
     return False
+
+
+@router.get("/tts/voices")
+def list_tts_voices():
+    """返回内置的免费中文拟真角色音色列表。"""
+    return EDGE_TTS_VOICES
 
 
 def _cleanup_unreferenced_urls(db: Session, urls: list[str]) -> None:
@@ -167,7 +242,7 @@ def delete_asset(asset_id: int, db: Session = Depends(get_db)):
     a = db.query(Asset).filter(Asset.id == asset_id).first()
     if not a:
         raise HTTPException(status_code=404, detail="资产不存在")
-    old_urls = [a.image_url, a.turnaround_url, a.media_url]
+    old_urls = [a.image_url, a.turnaround_url, a.media_url] + _extract_history_urls(getattr(a, "image_history_json", "[]"))
     db.delete(a)
     db.commit()
     _cleanup_unreferenced_urls(db, old_urls)
@@ -190,13 +265,30 @@ async def upload_asset_image(asset_id: int, file: UploadFile = File(...), db: Se
         raise HTTPException(status_code=404, detail="资产不存在")
     old_url = a.image_url
     url, _ = await _save_upload_file(file, "images", "asset", ALLOWED_IMAGE_EXTS, ".png")
+    a.image_history_json = _push_history(getattr(a, "image_history_json", "[]"), url, old_url, label="本地上传")
     a.image_url = url
     a.status = "done"
     a.error_message = ""
     db.commit()
     db.refresh(a)
-    if old_url and old_url != url:
-        _cleanup_unreferenced_urls(db, [old_url])
+    return serialize_asset(a)
+
+
+@router.post("/assets/{asset_id}/select-history")
+def select_asset_history(asset_id: int, payload: HistorySelectRequest, db: Session = Depends(get_db)):
+    """一键将资产图片回退或切换到某个历史抽卡版本。"""
+    a = db.query(Asset).filter(Asset.id == asset_id).first()
+    if not a:
+        raise HTTPException(status_code=404, detail="资产不存在")
+    allowed = set(_extract_history_urls(getattr(a, "image_history_json", "[]")))
+    if a.image_url:
+        allowed.add(a.image_url)
+    if payload.url not in allowed:
+        raise HTTPException(status_code=400, detail="该版本不在当前资产的历史记录中")
+    a.image_url = payload.url
+    a.status = "done"
+    db.commit()
+    db.refresh(a)
     return serialize_asset(a)
 
 
@@ -245,6 +337,12 @@ async def generate_asset(
                 aspect_ratio=p.aspect_ratio if p else "9:16",
                 model_cfg=img_cfg,
                 ref_image_rel_url=ref_img,
+            )
+            a.image_history_json = _push_history(
+                getattr(a, "image_history_json", "[]"),
+                url,
+                a.image_url,
+                label="图生图" if mode == "image_to_image" else "AI生成",
             )
             a.image_url = url
         a.prompt = prompt
@@ -357,11 +455,87 @@ def delete_shot(shot_id: int, db: Session = Depends(get_db)):
     s = db.query(Shot).filter(Shot.id == shot_id).first()
     if not s:
         raise HTTPException(status_code=404, detail="分镜不存在")
-    old_urls = [s.image_url, s.video_url, s.audio_url]
+    old_urls = (
+        [s.image_url, s.video_url, s.audio_url]
+        + _extract_history_urls(getattr(s, "image_history_json", "[]"))
+        + _extract_history_urls(getattr(s, "video_history_json", "[]"))
+    )
     db.delete(s)
     db.commit()
     _cleanup_unreferenced_urls(db, old_urls)
     return {"ok": True}
+
+
+@router.post("/shots/{shot_id}/select-history")
+def select_shot_history(shot_id: int, payload: HistorySelectRequest, db: Session = Depends(get_db)):
+    """一键切换分镜首帧图或动态视频的历史抽卡版本。"""
+    s = db.query(Shot).filter(Shot.id == shot_id).first()
+    if not s:
+        raise HTTPException(status_code=404, detail="分镜不存在")
+    if payload.kind == "video":
+        allowed = set(_extract_history_urls(getattr(s, "video_history_json", "[]")))
+        if s.video_url:
+            allowed.add(s.video_url)
+        if payload.url not in allowed:
+            raise HTTPException(status_code=400, detail="该视频版本不在历史记录中")
+        s.video_url = payload.url
+        s.video_status = "done"
+    else:
+        allowed = set(_extract_history_urls(getattr(s, "image_history_json", "[]")))
+        if s.image_url:
+            allowed.add(s.image_url)
+        if payload.url not in allowed:
+            raise HTTPException(status_code=400, detail="该首帧版本不在历史记录中")
+        s.image_url = payload.url
+        s.image_status = "done"
+    db.commit()
+    db.refresh(s)
+    return serialize_shot(s)
+
+
+@router.post("/shots/{shot_id}/use-prev-tail")
+async def use_prev_shot_tail(shot_id: int, db: Session = Depends(get_db)):
+    """提取上一镜视频的最后一帧（若无视频则承接上一镜首帧）作为本镜首帧，实现连续镜头无缝衔接。"""
+    s = db.query(Shot).filter(Shot.id == shot_id).first()
+    if not s:
+        raise HTTPException(status_code=404, detail="分镜不存在")
+    shots = (
+        db.query(Shot)
+        .filter(Shot.project_id == s.project_id)
+        .order_by(Shot.order_index.asc(), Shot.id.asc())
+        .all()
+    )
+    idx = next((i for i, item in enumerate(shots) if item.id == s.id), -1)
+    if idx <= 0:
+        raise HTTPException(status_code=400, detail="当前已是第 1 个分镜，没有上一镜可承接")
+    prev = shots[idx - 1]
+
+    try:
+        if prev.video_url:
+            tail_url = await asyncio.to_thread(extract_last_frame, prev.video_url)
+            label = f"承接{prev.title or f'镜{idx}'}尾帧"
+        elif prev.image_url:
+            tail_url = prev.image_url
+            label = f"承接{prev.title or f'镜{idx}'}画面"
+        else:
+            raise HTTPException(status_code=400, detail="上一镜尚未生成视频或首帧图，请先生成上一镜画面")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"提取上一镜尾帧失败：{exc}")
+
+    s.image_history_json = _push_history(
+        getattr(s, "image_history_json", "[]"),
+        tail_url,
+        s.image_url,
+        label=label,
+    )
+    s.image_url = tail_url
+    s.image_status = "done"
+    s.error_message = ""
+    db.commit()
+    db.refresh(s)
+    return serialize_shot(s)
 
 
 @router.post("/projects/{project_id}/shots/reorder")
@@ -443,6 +617,12 @@ async def generate_shot_image(
             ref_image_rel_url=ref_img,
             ref_image_rel_urls=ref_imgs,
         )
+        s.image_history_json = _push_history(
+            getattr(s, "image_history_json", "[]"),
+            url,
+            s.image_url,
+            label="文生首帧" if payload.mode == "text_to_image" else "图生首帧",
+        )
         s.image_url = url
         s.image_status = "done"
     except Exception as exc:
@@ -486,6 +666,12 @@ async def generate_shot_video(
                 aspect_ratio=p.aspect_ratio if p else "9:16",
                 model_cfg=img_cfg,
             )
+            s.image_history_json = _push_history(
+                getattr(s, "image_history_json", "[]"),
+                src_img,
+                s.image_url,
+                label="自动首帧",
+            )
             s.image_url = src_img
             s.image_status = "done"
 
@@ -507,6 +693,12 @@ async def generate_shot_video(
             model_cfg=vid_cfg,
             mode=mode,
             title=s.title,
+        )
+        s.video_history_json = _push_history(
+            getattr(s, "video_history_json", "[]"),
+            url,
+            s.video_url,
+            label="图生视频" if mode == "image_to_video" else "文生视频",
         )
         s.video_url = url
         s.video_status = "done"
@@ -534,10 +726,12 @@ async def generate_shot_audio(
     s.error_message = ""
     db.commit()
     try:
+        voice_override = _resolve_shot_voice(db, s)
         url, dur = await generate_tts_with_model(
             text=s.dialogue or s.title,
             model_cfg=tts_cfg,
             fallback_duration=s.duration_sec or 3.5,
+            voice_override=voice_override,
         )
         s.audio_url = url
         s.audio_duration_sec = round(dur, 2)
@@ -775,10 +969,12 @@ async def shot_lipsync(
         audio_url = s.audio_url
         if not audio_url:
             tts_cfg = _pick_model(db, "tts", payload.tts_model_config_id)
+            voice_override = _resolve_shot_voice(db, s)
             audio_url, dur = await generate_tts_with_model(
                 text=s.dialogue or s.title,
                 model_cfg=tts_cfg,
                 fallback_duration=s.duration_sec or 3.5,
+                voice_override=voice_override,
             )
             s.audio_url = audio_url
             s.audio_duration_sec = round(dur, 2)
@@ -792,6 +988,12 @@ async def shot_lipsync(
             batch_size,
             use_float16,
             root_override,
+        )
+        s.video_history_json = _push_history(
+            getattr(s, "video_history_json", "[]"),
+            out_url,
+            s.video_url,
+            label="对口型",
         )
         s.video_url = out_url
         s.video_status = "done"

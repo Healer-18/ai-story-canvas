@@ -1,10 +1,12 @@
-import React, { useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
   BookmarkPlus,
   Film,
+  History,
   Image as ImageIcon,
   Loader2,
+  Mic,
   Plus,
   RefreshCw,
   ScanFace,
@@ -17,7 +19,7 @@ import {
   X,
 } from 'lucide-react'
 import { api } from '../api'
-import type { ActiveView, Asset, AssetType, ModelConfig, Shot } from '../types'
+import type { ActiveView, Asset, AssetType, ModelConfig, Shot, TtsVoice } from '../types'
 
 interface Props {
   projectId: number
@@ -67,8 +69,15 @@ export const AssetsView: React.FC<Props> = ({
   const [newType, setNewType] = useState<AssetType>('character')
   const [newDesc, setNewDesc] = useState('')
   const [newPrompt, setNewPrompt] = useState('')
+  const [ttsVoices, setTtsVoices] = useState<TtsVoice[]>([])
   const uploadInputRef = useRef<HTMLInputElement | null>(null)
   const uploadTargetId = useRef<number | null>(null)
+
+  useEffect(() => {
+    api.listTtsVoices().then(setTtsVoices).catch(() => {})
+  }, [])
+
+  const voiceNameMap = useMemo(() => Object.fromEntries(ttsVoices.map((v) => [v.id, v.name])), [ttsVoices])
 
   const counts = useMemo(() => {
     const c: Record<string, number> = {}
@@ -431,6 +440,15 @@ export const AssetsView: React.FC<Props> = ({
                             <span />
                           )}
                           <div className="flex items-center gap-1.5">
+                            {a.asset_type === 'character' && a.voice_name && (
+                              <span
+                                className="inline-flex items-center gap-0.5 rounded-full border border-amber-400/40 bg-amber-500/80 px-2 py-0.5 text-[10px] font-semibold text-black backdrop-blur-md"
+                                title={`角色专属音色：${voiceNameMap[a.voice_name] || a.voice_name}`}
+                              >
+                                <Mic className="h-2.5 w-2.5" />
+                                {(voiceNameMap[a.voice_name] || a.voice_name).split('（')[0]}
+                              </span>
+                            )}
                             {a.asset_type === 'character' && a.turnaround_url && (
                               <span className="rounded-full border border-emerald-400/40 bg-emerald-500/80 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-md">
                                 3视角已锁
@@ -591,6 +609,44 @@ export const AssetsView: React.FC<Props> = ({
                 >
                   <Upload className="h-3.5 w-3.5" /> 上传 / 替换正面照
                 </button>
+                {editing.image_history && editing.image_history.length >= 2 && (
+                  <div className="rounded-xl border border-line bg-[#090c14] p-2">
+                    <div className="mb-1.5 flex items-center gap-1 text-[10px] text-gray-400">
+                      <History className="h-3 w-3 text-sky-400" />
+                      抽卡历史（点击一键回退 · {editing.image_history.length}版）
+                    </div>
+                    <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                      {editing.image_history.map((h, i) => {
+                        const active = h.url === editing.image_url
+                        return (
+                          <button
+                            key={`${h.url}-${i}`}
+                            type="button"
+                            title={`${h.label || '历史版本'} ${h.ts || ''}（点击切换）`}
+                            onClick={async () => {
+                              try {
+                                const updated = await api.selectAssetHistory(editing.id, h.url)
+                                setEditing({ ...editing, image_url: updated.image_url, image_history: updated.image_history })
+                                setRefImageUrl(updated.image_url || '')
+                                setPreviewTab('front')
+                                await onRefresh()
+                                onToast('已切换至该历史版本')
+                              } catch (err: any) {
+                                onToast(err.message || '切换失败', true)
+                              }
+                            }}
+                            className={`relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border transition ${
+                              active ? 'border-sky-400 ring-2 ring-sky-400/40' : 'border-line opacity-70 hover:opacity-100'
+                            }`}
+                          >
+                            <img src={h.url} alt="" className="h-full w-full object-cover object-top" />
+                            <span className="absolute inset-x-0 bottom-0 bg-black/70 text-center text-[8px] text-white">v{i + 1}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-3.5 text-xs">
@@ -620,6 +676,25 @@ export const AssetsView: React.FC<Props> = ({
                     className="w-full rounded-xl border border-line bg-[#0b0e16] px-3 py-2 text-sm text-white outline-none focus:border-sky-400/60"
                   />
                 </div>
+                {editing.asset_type === 'character' && (
+                  <div>
+                    <label className="mb-1 flex items-center gap-1.5 text-gray-400">
+                      <Mic className="h-3 w-3 text-amber-400" /> 角色专属配音音色（分镜配音自动切换）
+                    </label>
+                    <select
+                      value={editing.voice_name || ''}
+                      onChange={(e) => setEditing({ ...editing, voice_name: e.target.value })}
+                      className="w-full rounded-xl border border-line bg-[#0b0e16] px-3 py-2 text-sm text-white outline-none focus:border-amber-400/60"
+                    >
+                      <option value="">跟随系统默认音色</option>
+                      {ttsVoices.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name} — {v.desc}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div>
                   <label className="mb-1 block text-gray-400">画面提示词（自动叠加当前锁定画风）</label>
                   <textarea
@@ -688,6 +763,7 @@ export const AssetsView: React.FC<Props> = ({
                           badge: editing.badge,
                           description: editing.description,
                           prompt: editing.prompt,
+                          voice_name: editing.voice_name || '',
                         })
                         await onRefresh()
                         setEditing(null)
@@ -710,6 +786,7 @@ export const AssetsView: React.FC<Props> = ({
                           badge: saved.badge,
                           description: saved.description,
                           prompt: saved.prompt,
+                          voice_name: saved.voice_name || '',
                         })
                         setEditing(null)
                         await handleGenerateOne(saved, {

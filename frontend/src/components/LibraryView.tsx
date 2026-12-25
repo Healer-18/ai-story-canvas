@@ -1,10 +1,11 @@
-import React, { useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bookmark,
   Download,
   Film,
   Image as ImageIcon,
   Import,
+  Mic,
   Music,
   Plus,
   Search,
@@ -15,7 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { api } from '../api'
-import type { LibraryItem } from '../types'
+import type { LibraryItem, TtsVoice } from '../types'
 
 interface Props {
   projectId: number | null
@@ -56,8 +57,15 @@ export const LibraryView: React.FC<Props> = ({
   const [newDesc, setNewDesc] = useState('')
   const [newPrompt, setNewPrompt] = useState('')
   const [busyId, setBusyId] = useState<number | null>(null)
+  const [ttsVoices, setTtsVoices] = useState<TtsVoice[]>([])
   const uploadInputRef = useRef<HTMLInputElement | null>(null)
   const itemImgRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    api.listTtsVoices().then(setTtsVoices).catch(() => {})
+  }, [])
+
+  const voiceNameMap = useMemo(() => Object.fromEntries(ttsVoices.map((v) => [v.id, v.name])), [ttsVoices])
 
   const counts = useMemo(() => {
     const c: Record<string, number> = {}
@@ -325,6 +333,12 @@ export const LibraryView: React.FC<Props> = ({
                         {item.badge ? ` · ${item.badge}` : ''}
                       </span>
                       <div className="flex items-center gap-1.5">
+                        {item.voice_name && (
+                          <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-400/40 bg-amber-500/80 px-2 py-0.5 text-[10px] font-semibold text-black backdrop-blur">
+                            <Mic className="h-2.5 w-2.5" />
+                            {(voiceNameMap[item.voice_name] || item.voice_name).split('（')[0]}
+                          </span>
+                        )}
                         {item.turnaround_url && (
                           <span className="rounded-full border border-emerald-400/40 bg-emerald-500/80 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur">
                             3视角已锁
@@ -476,6 +490,25 @@ export const LibraryView: React.FC<Props> = ({
                     className="w-full rounded-xl border border-line bg-[#0b0e16] px-3 py-2 text-sm text-white outline-none"
                   />
                 </div>
+                {editing.asset_type === 'character' && (
+                  <div>
+                    <label className="mb-1 flex items-center gap-1.5 text-gray-400">
+                      <Mic className="h-3 w-3 text-amber-400" /> 角色专属音色（导入项目时自动带入）
+                    </label>
+                    <select
+                      value={editing.voice_name || ''}
+                      onChange={(e) => setEditing({ ...editing, voice_name: e.target.value })}
+                      className="w-full rounded-xl border border-line bg-[#0b0e16] px-3 py-2 text-sm text-white outline-none"
+                    >
+                      <option value="">跟随系统默认音色</option>
+                      {ttsVoices.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name} — {v.desc}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div>
                   <label className="mb-1 block text-gray-400">复用提示词</label>
                   <textarea
@@ -514,6 +547,7 @@ export const LibraryView: React.FC<Props> = ({
                           tags: editing.tags,
                           description: editing.description,
                           prompt: editing.prompt,
+                          voice_name: editing.voice_name || '',
                         })
                         await onRefreshLibrary()
                         setEditing(null)

@@ -22,6 +22,18 @@ export interface Project {
 
 export type AssetType = 'character' | 'scene' | 'prop' | 'text' | 'image' | 'video' | 'audio' | 'script'
 
+export interface HistoryEntry {
+  url: string
+  label?: string
+  ts?: string
+}
+
+export interface TtsVoice {
+  id: string
+  name: string
+  desc: string
+}
+
 export interface Asset {
   id: number
   project_id: number
@@ -33,6 +45,8 @@ export interface Asset {
   variants: string[]
   image_url: string
   turnaround_url?: string
+  image_history?: HistoryEntry[]
+  voice_name?: string
   media_url: string
   status: 'idle' | 'pending' | 'running' | 'done' | 'failed'
   error_message: string
@@ -52,9 +66,12 @@ export interface Shot {
   visual_prompt: string
   camera_motion: string
   linked_asset_ids: number[]
+  speaker_asset_id?: number
   image_url: string
+  image_history?: HistoryEntry[]
   image_status: 'idle' | 'running' | 'done' | 'failed'
   video_url: string
+  video_history?: HistoryEntry[]
   video_status: 'idle' | 'running' | 'done' | 'failed'
   audio_url: string
   audio_status: 'idle' | 'running' | 'done' | 'failed'
@@ -103,6 +120,7 @@ export interface ExportJob {
   srt_url: string
   resolution: string
   burn_subtitles: boolean
+  subtitle_style?: string
   transition: string
   bgm_volume: number
   duration_sec: number
@@ -130,6 +148,7 @@ export interface LibraryItem {
   variants: string[]
   image_url: string
   turnaround_url?: string
+  voice_name?: string
   media_url: string
   created_at: string
   updated_at: string

@@ -3,7 +3,9 @@ import {
   ArrowDown,
   ArrowUp,
   Film,
+  History,
   Image as ImageIcon,
+  Link2,
   Loader2,
   Mic,
   Plus,
@@ -11,7 +13,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { api } from '../api'
-import type { ActiveView, Asset, ModelConfig, Shot } from '../types'
+import type { ActiveView, Asset, ModelConfig, Shot, TtsVoice } from '../types'
 
 interface Props {
   projectId: number
@@ -30,6 +32,11 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
   const [ttsModelId, setTtsModelId] = useState<string>('')
   const [pickingShotId, setPickingShotId] = useState<number | null>(null)
   const [drafts, setDrafts] = useState<Record<number, { dialogue: string; visual_prompt: string }>>({})
+  const [ttsVoices, setTtsVoices] = useState<TtsVoice[]>([])
+
+  useEffect(() => {
+    api.listTtsVoices().then(setTtsVoices).catch(() => {})
+  }, [])
 
   useEffect(() => {
     const next: Record<number, { dialogue: string; visual_prompt: string }> = {}
@@ -43,6 +50,22 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
   const vidModels = models.filter((m) => m.capability === 'video' && m.provider_type !== 'musetalk_local')
   const ttsModels = models.filter((m) => m.capability === 'tts')
   const assetMap = Object.fromEntries(assets.map((a) => [a.id, a]))
+  const characterAssets = assets.filter((a) => a.asset_type === 'character')
+  const voiceNameMap = Object.fromEntries(ttsVoices.map((v) => [v.id, v.name]))
+
+  const resolveVoiceLabel = (s: Shot): string => {
+    if (s.speaker_asset_id && assetMap[s.speaker_asset_id]?.voice_name) {
+      const vid = assetMap[s.speaker_asset_id].voice_name!
+      return `${assetMap[s.speaker_asset_id].name}·${(voiceNameMap[vid] || vid).split('（')[0]}`
+    }
+    for (const lid of s.linked_asset_ids) {
+      const a = assetMap[lid]
+      if (a && a.asset_type === 'character' && a.voice_name) {
+        return `${a.name}·${(voiceNameMap[a.voice_name] || a.voice_name).split('（')[0]}`
+      }
+    }
+    return '默认音色'
+  }
 
   const flushShotDraft = async (s: Shot) => {
     const d = drafts[s.id]
@@ -376,6 +399,56 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                           {busyKey === `i2i-${s.id}` ? '渲染中' : '图生图'}
                         </button>
                       </div>
+                      {idx > 0 && (
+                        <button
+                          disabled={!!busyKey}
+                          onClick={async () => {
+                            setBusyKey(`tail-${s.id}`)
+                            try {
+                              await api.usePrevShotTail(s.id)
+                              await onRefresh()
+                              onToast(`已自动提取上一镜尾帧作为「${s.title}」首帧`)
+                            } catch (e: any) {
+                              onToast(e.message || '提取上一镜尾帧失败', true)
+                            } finally {
+                              setBusyKey('')
+                            }
+                          }}
+                          className="inline-flex items-center justify-center gap-1 rounded-xl border border-teal-400/35 bg-teal-500/12 py-1 text-[10px] font-medium text-teal-200 transition hover:bg-teal-500/25 disabled:opacity-50"
+                          title="提取上一镜视频最后一帧（或上一镜画面）作为本镜首帧，实现连续镜头无缝衔接"
+                        >
+                          <Link2 className="h-3 w-3" />
+                          {busyKey === `tail-${s.id}` ? '提取中...' : '承接上镜尾帧'}
+                        </button>
+                      )}
+                      {s.image_history && s.image_history.length > 1 && (
+                        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                          <History className="h-3 w-3 text-gray-500" />
+                          {s.image_history.map((h, hi) => (
+                            <button
+                              key={`${h.url}-${hi}`}
+                              type="button"
+                              title={`${h.label || '历史首帧'} ${h.ts || ''}（点击一键切换）`}
+                              onClick={async () => {
+                                try {
+                                  await api.selectShotHistory(s.id, h.url, 'image')
+                                  await onRefresh()
+                                  onToast(`已切换至首帧历史版本 v${hi + 1}`)
+                                } catch (e: any) {
+                                  onToast(e.message || '切换失败', true)
+                                }
+                              }}
+                              className={`rounded-md px-1.5 py-0.5 text-[9px] tabular-nums transition ${
+                                h.url === s.image_url
+                                  ? 'bg-sky-400 font-semibold text-black'
+                                  : 'bg-white/[0.06] text-gray-400 hover:bg-white/[0.15] hover:text-white'
+                              }`}
+                            >
+                              v{hi + 1}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     {/* 视频监视窗 */}
@@ -462,6 +535,34 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                           {busyKey === `mt-${s.id}` ? '...' : '口型'}
                         </button>
                       </div>
+                      {s.video_history && s.video_history.length > 1 && (
+                        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                          <History className="h-3 w-3 text-gray-500" />
+                          {s.video_history.map((h, hi) => (
+                            <button
+                              key={`${h.url}-${hi}`}
+                              type="button"
+                              title={`${h.label || '历史视频'} ${h.ts || ''}（点击一键切换）`}
+                              onClick={async () => {
+                                try {
+                                  await api.selectShotHistory(s.id, h.url, 'video')
+                                  await onRefresh()
+                                  onToast(`已切换至视频历史版本 v${hi + 1}`)
+                                } catch (e: any) {
+                                  onToast(e.message || '切换失败', true)
+                                }
+                              }}
+                              className={`rounded-md px-1.5 py-0.5 text-[9px] tabular-nums transition ${
+                                h.url === s.video_url
+                                  ? 'bg-violet-400 font-semibold text-black'
+                                  : 'bg-white/[0.06] text-gray-400 hover:bg-white/[0.15] hover:text-white'
+                              }`}
+                            >
+                              v{hi + 1}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -505,6 +606,29 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {characterAssets.length > 0 && (
+                        <select
+                          value={s.speaker_asset_id || 0}
+                          onChange={async (e) => {
+                            try {
+                              await api.updateShot(s.id, { speaker_asset_id: Number(e.target.value) })
+                              await onRefresh()
+                            } catch (err: any) {
+                              onToast(err.message || '切换说话角色失败', true)
+                            }
+                          }}
+                          className="rounded-xl border border-line bg-[#090c14] px-2.5 py-1.5 text-[11px] text-gray-200 outline-none focus:border-amber-400/60"
+                          title="指定本镜台词由哪位角色配音（优先使用该角色绑定的专属音色）"
+                        >
+                          <option value={0}>自动音色（{resolveVoiceLabel(s)}）</option>
+                          {characterAssets.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                              {c.voice_name ? ` · ${(voiceNameMap[c.voice_name] || c.voice_name).split('（')[0]}` : '（未绑音色）'}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                       <button
                         disabled={!!busyKey}
                         onClick={async () => {
@@ -513,7 +637,7 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                             await flushShotDraft(s)
                             await api.generateShotAudio(s.id, { model_config_id: ttsModelId ? Number(ttsModelId) : null })
                             await onRefresh()
-                            onToast(`「${s.title}」配音合成完成`)
+                            onToast(`「${s.title}」配音合成完成（${resolveVoiceLabel(s)}）`)
                           } catch (e: any) {
                             onToast(e.message, true)
                           } finally {

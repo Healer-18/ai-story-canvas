@@ -57,6 +57,7 @@ def create_library_item(payload: LibraryItemCreate, db: Session = Depends(get_db
         variants_json=json.dumps(variants, ensure_ascii=False),
         image_url=payload.image_url.strip(),
         media_url=payload.media_url.strip(),
+        voice_name=payload.voice_name.strip(),
     )
     db.add(item)
     db.commit()
@@ -149,6 +150,8 @@ def save_asset_to_library(asset_id: int, db: Session = Depends(get_db)):
             existing.turnaround_url = a.turnaround_url
         if a.media_url:
             existing.media_url = a.media_url
+        if getattr(a, "voice_name", ""):
+            existing.voice_name = a.voice_name
         db.commit()
         db.refresh(existing)
         return {"updated": True, "item": serialize_library_item(existing)}
@@ -164,6 +167,7 @@ def save_asset_to_library(asset_id: int, db: Session = Depends(get_db)):
         image_url=a.image_url or "",
         turnaround_url=a.turnaround_url or "",
         media_url=a.media_url or "",
+        voice_name=getattr(a, "voice_name", "") or "",
     )
     db.add(item)
     db.commit()
@@ -192,6 +196,7 @@ def import_library_to_project(item_id: int, project_id: int, db: Session = Depen
         image_url=item.image_url or "",
         turnaround_url=item.turnaround_url or "",
         media_url=item.media_url or "",
+        voice_name=getattr(item, "voice_name", "") or "",
         status="done" if (item.image_url or item.media_url) else "idle",
     )
     db.add(a)
