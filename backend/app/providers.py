@@ -790,9 +790,15 @@ async def generate_image_with_model(
     aspect_ratio: str,
     model_cfg: Optional[Any],
     ref_image_rel_url: str = "",
+    ref_image_rel_urls: Optional[List[str]] = None,
 ) -> str:
+    ref_urls: List[str] = []
+    for u in ([ref_image_rel_url] if ref_image_rel_url else []) + list(ref_image_rel_urls or []):
+        if u and u not in ref_urls:
+            ref_urls.append(u)
+
     full_prompt = f"{prompt}。{style_prompt}" if style_prompt else prompt
-    mode_label = "图生图" if ref_image_rel_url else "文生图"
+    mode_label = "图生图" if ref_urls else "文生图"
 
     if _is_demo(model_cfg):
         return render_demo_image(
@@ -810,13 +816,13 @@ async def generate_image_with_model(
     if not isinstance(extra, dict):
         extra = {}
 
-    ref_data_uri = ""
-    if ref_image_rel_url:
-        ref_path = safe_media_path(ref_image_rel_url)
+    ref_data_uris: List[str] = []
+    for ru in ref_urls[:3]:
+        ref_path = safe_media_path(ru)
         if ref_path.exists():
             mime = "image/jpeg" if ref_path.suffix.lower() in (".jpg", ".jpeg") else "image/png"
             b64 = base64.b64encode(ref_path.read_bytes()).decode("ascii")
-            ref_data_uri = f"data:{mime};base64,{b64}"
+            ref_data_uris.append(f"data:{mime};base64,{b64}")
 
     endpoint = base_url if base_url.endswith("/images/generations") else f"{base_url}/images/generations"
     headers = {
@@ -829,23 +835,23 @@ async def generate_image_with_model(
         "n": 1,
         "size": f"{w}x{h}",
     }
-    if ref_data_uri:
+    if ref_data_uris:
         if _is_unified_gateway(base_url) and "ref_image_field" not in extra:
-            payload["reference_images"] = [ref_data_uri]
+            payload["reference_images"] = ref_data_uris
         else:
             ref_field = str(extra.pop("ref_image_field", "image"))
-            payload[ref_field] = ref_data_uri
+            payload[ref_field] = ref_data_uris[0]
     if _is_unified_gateway(base_url):
         payload["aspect_ratio"] = aspect_ratio if aspect_ratio in ("16:9", "9:16", "1:1", "4:3", "3:4") else "9:16"
     payload.update(extra)
     if _is_ark(base_url):
         payload["size"] = ARK_IMAGE_SIZES.get(aspect_ratio, "2K")
         payload.pop("n", None)
-    if _is_meta(base_url) and ref_data_uri:
+    if _is_meta(base_url) and ref_data_uris:
         meta_root = base_url[:-len("/images/generations")] if base_url.endswith("/images/generations") else base_url
         endpoint = f"{meta_root}/images/edits"
         payload.pop("image", None)
-        payload["images"] = [{"image_url": ref_data_uri}]
+        payload["images"] = [{"image_url": u} for u in ref_data_uris]
 
     async with httpx.AsyncClient(timeout=300.0) as client:
         resp = _check(await client.post(endpoint, json=payload, headers=headers))

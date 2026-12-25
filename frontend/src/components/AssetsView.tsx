@@ -365,7 +365,9 @@ export const AssetsView: React.FC<Props> = ({
                           <img
                             src={a.image_url}
                             alt={a.name}
-                            className="h-full w-full object-cover object-center transition duration-500 group-hover:scale-105"
+                            className={`h-full w-full object-cover transition duration-500 group-hover:scale-105 ${
+                              g.type === 'character' ? 'object-[50%_18%]' : 'object-center'
+                            }`}
                           />
                         ) : (
                           <div className="studio-stage flex h-full w-full flex-col items-center justify-center gap-2 text-gray-600">

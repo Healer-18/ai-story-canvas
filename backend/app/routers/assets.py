@@ -335,16 +335,22 @@ async def generate_shot_image(
     db.commit()
 
     ref_img = payload.ref_image_url or ""
-    if payload.mode == "image_to_image" and not ref_img:
+    ref_imgs: list[str] = []
+    # 当选择参考图生图或默认批量生首帧（mode 为空）时，自动携带该分镜关联的角色/场景资产图以保持人物场景一致
+    if payload.mode != "text_to_image" and not ref_img:
         linked_ids = json.loads(s.linked_asset_ids_json or "[]")
         if linked_ids:
-            ref_asset = db.query(Asset).filter(Asset.id.in_(linked_ids), Asset.image_url != "").first()
-            if ref_asset:
-                ref_img = ref_asset.image_url
+            linked_assets = db.query(Asset).filter(Asset.id.in_(linked_ids), Asset.image_url != "").all()
+            priority = {"character": 0, "scene": 1, "prop": 2}
+            linked_assets.sort(key=lambda a: priority.get(a.asset_type, 3))
+            ref_imgs = [a.image_url for a in linked_assets if a.image_url][:3]
 
     try:
+        base_prompt = payload.prompt_override or s.visual_prompt or s.dialogue or s.title
+        if ref_imgs:
+            base_prompt = f"参考所提供的人物定妆照与场景参考图保持面部和环境高度一致，{base_prompt}"
         url = await generate_image_with_model(
-            prompt=payload.prompt_override or s.visual_prompt or s.dialogue or s.title,
+            prompt=base_prompt,
             title=s.title,
             subtitle=s.dialogue,
             badge=s.shot_type,
@@ -353,6 +359,7 @@ async def generate_shot_image(
             aspect_ratio=p.aspect_ratio if p else "9:16",
             model_cfg=img_cfg,
             ref_image_rel_url=ref_img,
+            ref_image_rel_urls=ref_imgs,
         )
         s.image_url = url
         s.image_status = "done"

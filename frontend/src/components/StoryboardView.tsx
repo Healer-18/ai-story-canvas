@@ -214,7 +214,16 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                     </span>
                     {s.linked_asset_ids.map((aid) =>
                       assetMap[aid] ? (
-                        <span key={aid} className="rounded-full border border-sky-400/25 bg-sky-500/10 px-2 py-0.5 text-[10px] text-sky-300">
+                        <span
+                          key={aid}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/25 bg-sky-500/10 py-0.5 pl-1 pr-2 text-[10px] text-sky-200"
+                          title={assetMap[aid].image_url ? `已同步资产图：${assetMap[aid].name}（生成首帧时将自动参考）` : `关联资产：${assetMap[aid].name}`}
+                        >
+                          {assetMap[aid].image_url ? (
+                            <img src={assetMap[aid].image_url} alt={assetMap[aid].name} className="h-4 w-4 rounded-full object-cover object-top ring-1 ring-white/25" />
+                          ) : (
+                            <span className="h-1.5 w-1.5 rounded-full bg-sky-400 ml-1" />
+                          )}
                           @{assetMap[aid].name}
                         </span>
                       ) : null,
