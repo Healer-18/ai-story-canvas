@@ -10,34 +10,74 @@
 
 body {
   margin: 0;
-  font-family: 'Inter', 'Microsoft YaHei', 'PingFang SC', -apple-system, BlinkMacSystemFont, sans-serif;
-  background-color: #07080c;
+  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: #05060a;
   background-image:
-    radial-gradient(ellipse 65% 40% at 22% -8%, rgba(56, 189, 248, 0.09), transparent 70%),
-    radial-gradient(ellipse 55% 35% at 85% 0%, rgba(139, 92, 246, 0.08), transparent 70%);
-  color: #f3f4f6;
+    radial-gradient(ellipse 60% 38% at 15% -5%, rgba(20, 184, 166, 0.11), transparent 68%),
+    radial-gradient(ellipse 55% 40% at 88% 0%, rgba(139, 92, 246, 0.11), transparent 70%),
+    radial-gradient(ellipse 40% 30% at 50% 105%, rgba(59, 130, 246, 0.08), transparent 70%);
+  color: #f4f6fb;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
 }
 
-/* 精致玻璃态容器工具类 */
+/* 电影级黑曜石磨砂玻璃材质 */
 .glass-panel {
-  background: rgba(14, 16, 23, 0.82);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: rgba(11, 13, 20, 0.78);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
 }
 
 .glass-card {
-  background: linear-gradient(180deg, rgba(24, 27, 37, 0.88) 0%, rgba(17, 19, 27, 0.94) 100%);
+  background: linear-gradient(180deg, rgba(22, 26, 39, 0.82) 0%, rgba(13, 16, 25, 0.92) 100%);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 12px 32px -16px rgba(0, 0, 0, 0.75);
+  box-shadow:
+    0 18px 40px -20px rgba(0, 0, 0, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 
 .glass-card:hover {
   border-color: rgba(255, 255, 255, 0.16);
 }
 
-/* 细腻暗色滚动条 */
+/* 极光流光主按钮（与品牌 Y 图标三色渐变呼应） */
+.btn-aurora {
+  background: linear-gradient(135deg, #14b8a6 0%, #3b82f6 52%, #8b5cf6 100%);
+  color: #ffffff;
+  box-shadow:
+    0 8px 24px -6px rgba(59, 130, 246, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  transition: all 0.18s ease;
+}
+
+.btn-aurora:hover {
+  filter: brightness(1.09);
+  transform: translateY(-0.5px);
+  box-shadow:
+    0 12px 28px -6px rgba(59, 130, 246, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.38);
+}
+
+.btn-aurora:active {
+  transform: scale(0.98);
+}
+
+.btn-aurora:disabled {
+  opacity: 0.5;
+  filter: none;
+  transform: none;
+}
+
+/* 暗房点阵舞台背景 */
+.studio-stage {
+  background-color: #07090f;
+  background-image:
+    radial-gradient(circle at 50% 25%, rgba(59, 130, 246, 0.1), transparent 62%),
+    radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 100% 100%, 22px 22px;
+}
+
+/* 细腻滚动条 */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -46,63 +86,48 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.11);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.24);
 }
 
-/* React Flow 高级暗黑画布微调 */
+/* React Flow 无限画布定制 */
 .react-flow__background {
-  background-color: #07080c !important;
+  background-color: #05060a !important;
 }
 .react-flow__controls {
-  border-radius: 12px !important;
+  border-radius: 14px !important;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.1) !important;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5) !important;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65) !important;
 }
 .react-flow__controls button {
-  background: rgba(18, 21, 30, 0.92) !important;
-  color: #d1d5db !important;
+  background: rgba(15, 18, 28, 0.94) !important;
+  color: #cbd5e1 !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
 }
 .react-flow__controls button:hover {
-  background: rgba(34, 39, 54, 0.95) !important;
+  background: rgba(30, 36, 54, 0.96) !important;
   color: #ffffff !important;
 }
 .react-flow__minimap {
-  background: rgba(14, 16, 23, 0.92) !important;
+  background: rgba(11, 13, 20, 0.92) !important;
   border: 1px solid rgba(255, 255, 255, 0.1) !important;
-  border-radius: 14px !important;
+  border-radius: 16px !important;
   overflow: hidden;
 }
 .react-flow__edge-path {
-  stroke: rgba(148, 163, 184, 0.45) !important;
+  stroke: rgba(148, 163, 184, 0.42) !important;
   stroke-width: 1.8px !important;
 }
 .react-flow__edge.animated .react-flow__edge-path {
   stroke: #38bdf8 !important;
+  stroke-width: 2.2px !important;
 }
 
-/* 表单下拉框暗色一致性 */
 select option {
-  background-color: #131620;
+  background-color: #10131d;
   color: #f3f4f6;
-}
-
-/* 小屏笔记本适配 */
-@media (max-height: 760px) {
-  h1 + p {
-    display: none;
-  }
-  .py-5 {
-    padding-top: 0.65rem;
-    padding-bottom: 0.65rem;
-  }
-  .py-6 {
-    padding-top: 0.85rem;
-    padding-bottom: 0.85rem;
-  }
 }

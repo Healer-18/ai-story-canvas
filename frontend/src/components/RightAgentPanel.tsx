@@ -12,6 +12,13 @@ interface Props {
   onToast: (t: string, isErr?: boolean) => void
 }
 
+const STYLE_SWATCHES: Record<string, string> = {
+  国产都市写实: 'from-slate-600 via-sky-500 to-amber-200',
+  现实悬疑冷调风: 'from-slate-900 via-cyan-600 to-slate-300',
+  蓝橙色调影视风格: 'from-blue-900 via-sky-500 to-orange-500',
+  冷色调电影风格: 'from-slate-900 via-indigo-500 to-slate-200',
+}
+
 export const RightAgentPanel: React.FC<Props> = ({ project, messages, models, onUpdated, onOpenModels, onToast }) => {
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
@@ -35,9 +42,7 @@ export const RightAgentPanel: React.FC<Props> = ({ project, messages, models, on
     setBusy(true)
     try {
       await api.uploadScript(project.id, file)
-      await api.parseScript(project.id, {
-        model_config_id: selectedLlmId ? Number(selectedLlmId) : null,
-      })
+      await api.parseScript(project.id, { model_config_id: selectedLlmId ? Number(selectedLlmId) : null })
       await onUpdated()
       onToast(`已完成《${file.name}》自动拆解，并同步到资产库与画布`)
     } catch (err: any) {
@@ -97,31 +102,33 @@ export const RightAgentPanel: React.FC<Props> = ({ project, messages, models, on
         const f = e.dataTransfer.files?.[0]
         if (f) handleUploadScript(f)
       }}
-      className={`glass-panel relative flex h-full w-[356px] shrink-0 flex-col border-l transition ${
-        dragging ? 'border-sky-400 bg-sky-950/20' : 'border-line'
+      className={`glass-panel relative flex h-full w-[328px] shrink-0 flex-col border-l transition ${
+        dragging ? 'border-teal-400 bg-teal-950/20' : 'border-line'
       }`}
     >
-      {/* 拖拽上传覆盖提示 */}
       {dragging && (
-        <div className="pointer-events-none absolute inset-3 z-20 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-sky-400 bg-[#0b1220]/90 text-sky-200 backdrop-blur">
-          <FileUp className="mb-2 h-8 w-8 text-sky-400" />
-          <div className="text-xs font-semibold">松开鼠标上传提词器文档</div>
-          <div className="mt-1 text-[10px] text-sky-300/70">支持 .txt / .md / .docx / .srt</div>
+        <div className="pointer-events-none absolute inset-3 z-20 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-teal-400 bg-[#08121f]/90 text-teal-100 backdrop-blur">
+          <FileUp className="mb-2 h-8 w-8 text-teal-400" />
+          <div className="text-xs font-semibold">松开即可自动拆解提词器文档</div>
+          <div className="mt-1 text-[10px] text-teal-300/75">支持 .txt / .md / .docx / .srt</div>
         </div>
       )}
 
-      {/* 头部标题 */}
-      <div className="flex items-center justify-between border-b border-line px-4 py-3.5">
+      {/* 顶部栏 */}
+      <div className="flex items-center justify-between border-b border-line px-4 py-3">
         <div className="min-w-0">
-          <div className="truncate text-xs font-semibold text-white">{project.script_title || project.name}</div>
-          <div className="mt-0.5 text-[10px] text-gray-500">AI 拆解助手 · 支持拖拽文案文档</div>
+          <div className="flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-gradient-to-r from-teal-400 to-sky-400" />
+            <span className="truncate text-xs font-semibold text-white">AI 导演助手</span>
+          </div>
+          <div className="mt-0.5 truncate text-[10px] text-gray-500">{project.script_title || project.name}</div>
         </div>
         <button
           onClick={() => fileRef.current?.click()}
           disabled={busy}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-3 py-1.5 text-[11px] font-semibold text-black transition hover:bg-gray-200 disabled:opacity-50"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-3 py-1 text-[11px] font-semibold text-black transition hover:bg-gray-200 disabled:opacity-50"
         >
-          <FileUp className="h-3 w-3" /> 上传提词器
+          <FileUp className="h-3 w-3" /> 上传文案
         </button>
         <input
           ref={fileRef}
@@ -136,13 +143,13 @@ export const RightAgentPanel: React.FC<Props> = ({ project, messages, models, on
         />
       </div>
 
-      {/* 对话与画风选择流 */}
-      <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto px-4 py-4 text-xs">
+      {/* 对话与画风色卡流 */}
+      <div ref={scrollRef} className="flex-1 space-y-3.5 overflow-y-auto px-4 py-4 text-xs">
         {messages.map((m) => {
           if (m.role === 'user') {
             return (
               <div key={m.id} className="flex justify-end">
-                <div className="max-w-[86%] rounded-2xl rounded-tr-sm border border-sky-400/20 bg-gradient-to-br from-sky-500/20 to-blue-600/15 px-3.5 py-2.5 text-gray-100">
+                <div className="max-w-[88%] break-words [overflow-wrap:anywhere] rounded-2xl rounded-tr-sm border border-sky-400/25 bg-gradient-to-br from-teal-500/20 via-sky-500/20 to-violet-500/20 px-3.5 py-2 text-white">
                   {m.content}
                 </div>
               </div>
@@ -152,32 +159,36 @@ export const RightAgentPanel: React.FC<Props> = ({ project, messages, models, on
           if (m.message_type === 'style_picker') {
             const opts: StyleOption[] = m.meta?.style_options || project.style_options || []
             return (
-              <div key={m.id} className="space-y-3">
+              <div key={m.id} className="space-y-2.5">
                 <div className="leading-relaxed text-gray-300">{m.content}</div>
                 <div className="space-y-2">
                   {opts.map((opt) => {
                     const active = selectedStyle === opt.name
+                    const swatch = STYLE_SWATCHES[opt.name] || 'from-teal-500 via-blue-500 to-violet-500'
                     return (
                       <button
                         key={opt.name}
                         onClick={() => setSelectedStyle(opt.name)}
-                        className={`w-full rounded-2xl border p-3 text-left transition-all ${
+                        className={`w-full overflow-hidden rounded-2xl border p-2.5 text-left transition-all ${
                           active
-                            ? 'border-sky-400/60 bg-sky-500/10 shadow-[0_0_20px_rgba(56,189,248,0.12)]'
-                            : 'border-line bg-[#11141d] hover:border-lineLight'
+                            ? 'border-sky-400/70 bg-sky-500/12 shadow-[0_0_24px_rgba(56,189,248,0.14)]'
+                            : 'border-line bg-[#0d1018] hover:border-lineLight'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-white">{opt.name}</span>
+                          <div className="flex items-center gap-2">
+                            <span className={`h-3.5 w-8 rounded-full bg-gradient-to-r ${swatch} ring-1 ring-white/20`} />
+                            <span className="text-xs font-semibold text-white">{opt.name}</span>
+                          </div>
                           <span
                             className={`flex h-4 w-4 items-center justify-center rounded-full border ${
-                              active ? 'border-sky-400 bg-sky-400 text-black' : 'border-gray-600'
+                              active ? 'border-teal-400 bg-teal-400 text-black' : 'border-gray-600'
                             }`}
                           >
                             {active && <Check className="h-2.5 w-2.5 stroke-[3]" />}
                           </span>
                         </div>
-                        <p className="mt-1 text-[11px] leading-relaxed text-gray-400">{opt.description}</p>
+                        <p className="mt-1.5 text-[11px] leading-relaxed text-gray-400">{opt.description}</p>
                       </button>
                     )
                   })}
@@ -185,7 +196,7 @@ export const RightAgentPanel: React.FC<Props> = ({ project, messages, models, on
                 <button
                   disabled={busy}
                   onClick={() => handleConfirmStyle(opts)}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-white py-2 text-xs font-semibold text-black shadow-glow transition hover:bg-gray-200 disabled:opacity-50"
+                  className="btn-aurora inline-flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold"
                 >
                   <Sparkles className="h-3.5 w-3.5" /> {project.style_confirmed ? '更新已锁定画风' : '确认锁定该画风'}
                 </button>
@@ -194,21 +205,21 @@ export const RightAgentPanel: React.FC<Props> = ({ project, messages, models, on
           }
 
           return (
-            <div key={m.id} className="rounded-2xl border border-line bg-white/[0.02] px-3.5 py-2.5 leading-relaxed text-gray-200 whitespace-pre-wrap">
+            <div key={m.id} className="overflow-hidden break-words [overflow-wrap:anywhere] rounded-2xl border border-line bg-white/[0.03] px-3.5 py-2.5 leading-relaxed text-gray-200 whitespace-pre-wrap">
               {m.content}
             </div>
           )
         })}
         {busy && (
-          <div className="flex items-center gap-2 rounded-xl border border-sky-400/20 bg-sky-500/10 px-3 py-2 text-sky-200">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" /> 正在调用模型处理并同步画布...
+          <div className="flex items-center gap-2 rounded-xl border border-sky-400/25 bg-sky-500/10 px-3 py-2 text-sky-200">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-400" /> 正在处理并同步画布...
           </div>
         )}
       </div>
 
       {/* 底部输入控制区 */}
-      <div className="border-t border-line p-3.5">
-        <div className="rounded-2xl border border-line bg-[#0e1118] p-2.5 transition focus-within:border-sky-400/50">
+      <div className="border-t border-line p-3">
+        <div className="rounded-2xl border border-line bg-[#090c14] p-2.5 transition focus-within:border-sky-400/55">
           <textarea
             rows={3}
             value={input}
@@ -224,11 +235,7 @@ export const RightAgentPanel: React.FC<Props> = ({ project, messages, models, on
           />
           <div className="mt-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1">
-              <button
-                onClick={() => fileRef.current?.click()}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-gray-400 transition hover:bg-white/[0.06] hover:text-white"
-                title="上传提词器文案"
-              >
+              <button onClick={() => fileRef.current?.click()} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-gray-400 hover:bg-white/[0.06] hover:text-white">
                 <FileUp className="h-3.5 w-3.5" /> 文档
               </button>
               <button
@@ -245,22 +252,18 @@ export const RightAgentPanel: React.FC<Props> = ({ project, messages, models, on
                     setBusy(false)
                   }
                 }}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-gray-400 transition hover:bg-white/[0.06] hover:text-white"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-gray-400 hover:bg-white/[0.06] hover:text-white"
               >
                 <Wand2 className="h-3.5 w-3.5" /> 重拆解
               </button>
-              <button
-                onClick={onOpenModels}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-sky-400 transition hover:bg-sky-500/10"
-                title="管理/切换全部模型"
-              >
+              <button onClick={onOpenModels} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-sky-400 hover:bg-sky-500/10">
                 <Cpu className="h-3.5 w-3.5" /> 模型
               </button>
             </div>
             <button
               onClick={handleSend}
               disabled={busy || !input.trim()}
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-white text-black transition hover:bg-gray-200 disabled:opacity-35"
+              className="btn-aurora flex h-7 w-7 items-center justify-center rounded-full disabled:opacity-35"
             >
               <ArrowUp className="h-4 w-4" />
             </button>
@@ -268,12 +271,8 @@ export const RightAgentPanel: React.FC<Props> = ({ project, messages, models, on
           {llmModels.length > 0 && (
             <div className="mt-2 flex items-center justify-between border-t border-line pt-2 text-[10px] text-gray-500">
               <span>拆解模型</span>
-              <select
-                value={selectedLlmId}
-                onChange={(e) => setSelectedLlmId(e.target.value)}
-                className="max-w-[200px] bg-transparent text-right text-gray-300 outline-none"
-              >
-                <option value="">跟随默认拆解模型</option>
+              <select value={selectedLlmId} onChange={(e) => setSelectedLlmId(e.target.value)} className="max-w-[190px] bg-transparent text-right text-gray-300 outline-none">
+                <option value="">默认拆解模型</option>
                 {llmModels.map((m) => (
                   <option key={m.id} value={String(m.id)}>
                     {m.name}

@@ -488,8 +488,7 @@ async def parse_script_with_model(
     }
 
     async with httpx.AsyncClient(timeout=120.0) as client:
-        resp = await client.post(endpoint, json=payload, headers=headers)
-        resp.raise_for_status()
+        resp = _check(await client.post(endpoint, json=payload, headers=headers))
         data = resp.json()
         content = data["choices"][0]["message"]["content"]
         parsed = _extract_json_block(content)
@@ -529,8 +528,7 @@ async def generate_chat_reply(
         "temperature": 0.6,
     }
     async with httpx.AsyncClient(timeout=90.0) as client:
-        resp = await client.post(endpoint, json=payload, headers=headers)
-        resp.raise_for_status()
+        resp = _check(await client.post(endpoint, json=payload, headers=headers))
         data = resp.json()
         return data["choices"][0]["message"]["content"]
 
@@ -546,7 +544,32 @@ def _save_png(raw: bytes, out_path: Path) -> None:
 
 def _check(resp: httpx.Response) -> httpx.Response:
     if resp.status_code >= 400:
-        raise RuntimeError(f"接口返回 {resp.status_code}：{resp.text[:300]}")
+        detail = ""
+        try:
+            body = resp.json()
+            if isinstance(body, dict):
+                err = body.get("error")
+                if isinstance(err, dict):
+                    detail = str(err.get("message") or err.get("status") or "")
+                elif isinstance(err, str):
+                    detail = err
+                elif body.get("message"):
+                    detail = str(body.get("message"))
+            elif isinstance(body, list) and body and isinstance(body[0], dict):
+                err = body[0].get("error")
+                if isinstance(err, dict):
+                    detail = str(err.get("message") or "")
+        except Exception:
+            pass
+        detail = (detail or resp.text or "").strip()[:260]
+        hint = ""
+        if resp.status_code == 404:
+            hint = "（通常是模型名已下线/填错，或接口地址路径不对）"
+        elif resp.status_code in (401, 403):
+            hint = "（请检查 API 密钥是否正确、或该账号是否有权限访问此模型）"
+        elif resp.status_code == 429:
+            hint = "（请求过于频繁或额度已用完，请稍后重试）"
+        raise RuntimeError(f"接口返回 {resp.status_code}{hint}：{detail}")
     return resp
 
 

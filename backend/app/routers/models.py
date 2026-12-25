@@ -128,7 +128,7 @@ MODEL_PRESETS = [
         "capability": "llm",
         "provider_type": "openai_compatible",
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-        "model_name": "gemini-2.5-flash",
+        "model_name": "gemini-4-hydrogen",
     },
     {
         "label": "硅基流动 Flux 文生图",

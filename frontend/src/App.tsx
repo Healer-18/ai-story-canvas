@@ -7,13 +7,12 @@ import {
   Download,
   FolderOpen,
   GitBranch,
-  LayoutList,
+  LayoutGrid,
   Palette,
   PanelRightClose,
   PanelRightOpen,
   Pencil,
   Plus,
-  Sparkles,
   Trash2,
   Wand2,
 } from 'lucide-react'
@@ -27,6 +26,31 @@ import { RightAgentPanel } from './components/RightAgentPanel'
 import { StoryboardView } from './components/StoryboardView'
 import { StudioView } from './components/StudioView'
 import type { ActiveView, ModelConfig, ModelPreset, Project, ProjectDetail } from './types'
+
+const BrandLogoY: React.FC<{ className?: string }> = ({ className = 'h-9 w-9' }) => (
+  <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" className={className}>
+    <defs>
+      <linearGradient id="brand-y-grad" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#14B8A6" />
+        <stop offset="0.5" stopColor="#3B82F6" />
+        <stop offset="1" stopColor="#A855F7" />
+      </linearGradient>
+    </defs>
+    <rect width="40" height="40" rx="11" fill="#0B0F1A" />
+    <rect x="0.85" y="0.85" width="38.3" height="38.3" rx="10.15" stroke="url(#brand-y-grad)" strokeOpacity="0.8" strokeWidth="1.6" />
+    <path
+      d="M12.2 11.4C14.8 15.2 17.6 18.2 20 20.6C22.4 18.2 25.2 15.2 27.8 11.4"
+      stroke="url(#brand-y-grad)"
+      strokeWidth="3.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path d="M20 20.4V29.4" stroke="url(#brand-y-grad)" strokeWidth="3.6" strokeLinecap="round" />
+    <circle cx="12.2" cy="11.4" r="2.1" fill="#FFFFFF" />
+    <circle cx="27.8" cy="11.4" r="2.1" fill="#38BDF8" />
+    <circle cx="20" cy="29.4" r="1.9" fill="#E9D5FF" />
+  </svg>
+)
 
 export function App() {
   const [projects, setProjects] = useState<Project[]>([])
@@ -52,9 +76,7 @@ export function App() {
   }, [])
 
   const showToast = useCallback((text: string, isErr = false) => {
-    if (toastTimerRef.current) {
-      window.clearTimeout(toastTimerRef.current)
-    }
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
     setToast({ text, isErr })
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null)
@@ -99,9 +121,7 @@ export function App() {
   }, [activeProjectId, loadDetail, showToast])
 
   const refreshAll = useCallback(async () => {
-    if (activeProjectId != null) {
-      await loadDetail(activeProjectId)
-    }
+    if (activeProjectId != null) await loadDetail(activeProjectId)
     await loadProjects()
   }, [activeProjectId, loadDetail, loadProjects])
 
@@ -163,263 +183,297 @@ export function App() {
   const isDemoAll = models.filter((m) => m.is_default && m.capability !== 'tts').every((m) => m.provider_type === 'demo')
   const assetCount = detail?.assets.filter((a) => a.asset_type !== 'script').length ?? 0
   const shotCount = detail?.shots.length ?? 0
+  const exportCount = detail?.exports.length ?? 0
+
+  const navItems = [
+    { id: 'assets' as const, label: '资产库', count: assetCount, icon: LayoutGrid },
+    { id: 'canvas' as const, label: '画布', count: null, icon: GitBranch },
+    { id: 'storyboard' as const, label: '分镜', count: shotCount, icon: FolderOpen },
+    { id: 'studio' as const, label: '生成台', count: null, icon: Wand2 },
+    { id: 'editor' as const, label: '剪辑', count: exportCount || null, icon: Clapperboard },
+  ]
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-gray-100">
-      {/* 高级玻璃态顶栏 */}
-      <header className="glass-panel z-20 flex shrink-0 items-center justify-between gap-3 overflow-x-auto border-b border-line px-4 py-2.5 whitespace-nowrap">
-        <div className="flex shrink-0 items-center gap-3">
-          {/* 品牌标识 */}
-          <div className="flex items-center gap-2.5 pr-1">
-            <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 via-blue-500 to-indigo-600 text-white shadow-glow">
-              <Sparkles className="h-4 w-4" />
-            </div>
-            <div className="hidden xl:block">
-              <div className="text-xs font-semibold tracking-wide text-white">AI 独立画布</div>
-              <div className="text-[10px] text-gray-500">短剧与提词器工作台</div>
-            </div>
-          </div>
+    <div className="flex h-screen w-screen overflow-hidden bg-canvas text-gray-100">
+      {/* 左侧专业创作工具栏（电影工作室风格纤细导航轨） */}
+      <aside className="glass-panel z-30 flex w-[74px] shrink-0 flex-col items-center justify-between border-r border-line py-3.5">
+        <div className="flex flex-col items-center gap-5">
+          {/* 专属极光流带 Y 品牌图标 */}
+          <button
+            onClick={() => setView('assets')}
+            title="AI 独立画布工作台"
+            className="group relative flex h-10 w-10 items-center justify-center rounded-xl transition hover:scale-105"
+          >
+            <BrandLogoY className="h-10 w-10 shadow-glow" />
+          </button>
 
-          <span className="hidden h-5 w-px bg-line xl:block" />
+          <div className="h-px w-8 bg-line" />
 
-          {/* 项目切换器 */}
-          <div className="flex shrink-0 items-center gap-1 rounded-xl border border-line bg-[#11141d] p-1">
-            <select
-              value={activeProjectId ?? ''}
-              onChange={(e) => setActiveProjectId(Number(e.target.value))}
-              className="max-w-[175px] rounded-lg bg-transparent px-2 py-1 text-xs font-medium text-white outline-none hover:bg-white/[0.04]"
-            >
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-            <button
-              onClick={handleNewProject}
-              className="rounded-lg p-1.5 text-gray-400 transition hover:bg-white/[0.08] hover:text-white"
-              title="新建画布项目"
-            >
-              <Plus className="h-3.5 w-3.5" />
-            </button>
-            <button
-              onClick={handleRenameProject}
-              className="rounded-lg p-1.5 text-gray-400 transition hover:bg-white/[0.08] hover:text-white"
-              title="项目改名"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </button>
-            <button
-              onClick={handleDeleteProject}
-              className="rounded-lg p-1.5 text-gray-400 transition hover:bg-red-500/15 hover:text-red-400"
-              title="删除当前项目"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
-
-          {/* 视图分段导航胶囊 */}
-          <nav className="flex shrink-0 items-center gap-1 rounded-xl border border-line bg-[#10131b] p-1 text-xs">
-            {(
-              [
-                { id: 'assets', label: '资产库', count: assetCount, icon: LayoutList },
-                { id: 'canvas', label: '无限画布', count: null, icon: GitBranch },
-                { id: 'storyboard', label: '分镜板', count: shotCount, icon: FolderOpen },
-                { id: 'studio', label: '自由生成', count: null, icon: Wand2 },
-                { id: 'editor', label: '剪辑成片', count: detail?.exports.length || null, icon: Clapperboard },
-              ] as const
-            ).map((item) => {
+          {/* 五大核心工作区竖向图标导航 */}
+          <nav className="flex flex-col items-center gap-2">
+            {navItems.map((item) => {
               const Icon = item.icon
               const active = view === item.id
               return (
                 <button
                   key={item.id}
                   onClick={() => setView(item.id)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 transition-all ${
+                  className={`group relative flex w-14 flex-col items-center gap-1 rounded-2xl py-2 transition-all ${
                     active
-                      ? 'bg-gradient-to-b from-white/15 to-white/[0.07] font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]'
-                      : 'text-gray-400 hover:bg-white/[0.04] hover:text-gray-100'
+                      ? 'bg-gradient-to-b from-sky-500/20 via-blue-500/15 to-violet-500/15 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] ring-1 ring-sky-400/35'
+                      : 'text-gray-400 hover:bg-white/[0.05] hover:text-gray-100'
                   }`}
                 >
-                  <Icon className={`h-3.5 w-3.5 ${active ? 'text-sky-400' : ''}`} />
-                  <span>{item.label}</span>
-                  {item.count != null && item.count > 0 && (
-                    <span
-                      className={`rounded-full px-1.5 py-0.2 text-[10px] ${
-                        active ? 'bg-sky-400/20 text-sky-200' : 'bg-white/[0.06] text-gray-500'
-                      }`}
-                    >
-                      {item.count}
-                    </span>
+                  {active && (
+                    <span className="absolute -left-[9px] top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-gradient-to-b from-teal-400 via-sky-400 to-violet-400 shadow-glow" />
                   )}
+                  <div className="relative">
+                    <Icon className={`h-[18px] w-[18px] transition ${active ? 'text-sky-300' : 'group-hover:text-white'}`} />
+                    {item.count != null && item.count > 0 && (
+                      <span
+                        className={`absolute -right-2.5 -top-1.5 rounded-full px-1 text-[9px] font-semibold tabular-nums leading-4 ${
+                          active ? 'bg-sky-400 text-black' : 'bg-white/15 text-gray-200'
+                        }`}
+                      >
+                        {item.count}
+                      </span>
+                    )}
+                  </div>
+                  <span className={`text-[10px] tracking-wide ${active ? 'font-semibold text-white' : 'text-gray-500 group-hover:text-gray-300'}`}>
+                    {item.label}
+                  </span>
                 </button>
               )
             })}
           </nav>
         </div>
 
-        {/* 右侧状态与操作区 */}
-        <div className="flex shrink-0 items-center gap-2 text-xs">
-          {project && (
-            <>
-              <span className="hidden items-center gap-1.5 rounded-full border border-line bg-white/[0.03] px-3 py-1.5 text-gray-300 2xl:inline-flex">
-                <Palette className="h-3 w-3 text-pink-400" />
-                {project.selected_style || '待锁定画风'}
-              </span>
-              <select
-                value={project.aspect_ratio}
-                onChange={(e) => handleAspectChange(e.target.value)}
-                className="shrink-0 rounded-full border border-line bg-[#11141d] px-3 py-1.5 text-gray-200 outline-none transition hover:border-lineLight"
-                title="默认画面比例"
-              >
-                <option value="9:16">竖屏 9:16</option>
-                <option value="16:9">横屏 16:9</option>
-                <option value="1:1">方形 1:1</option>
-                <option value="3:4">海报 3:4</option>
-              </select>
-            </>
-          )}
+        {/* 底部工具按钮（模型配置 & 源码下载） */}
+        <div className="flex flex-col items-center gap-2">
           <button
             onClick={() => setModelsOpen(true)}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-sky-400/35 bg-sky-500/15 px-3.5 py-1.5 font-medium text-sky-100 transition hover:bg-sky-500/25 active:scale-[0.98]"
+            title="多模型调度中心"
+            className="relative flex h-11 w-11 items-center justify-center rounded-2xl border border-sky-400/30 bg-sky-500/10 text-sky-300 transition hover:bg-sky-500/20 hover:text-white"
           >
-            <Cpu className="h-3.5 w-3.5 text-sky-400" />
-            模型配置
+            <Cpu className="h-[18px] w-[18px]" />
             <span
-              className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] ${
-                isDemoAll ? 'bg-amber-400/20 text-amber-200' : 'bg-emerald-400/20 text-emerald-200'
+              className={`absolute right-2 top-2 h-2 w-2 rounded-full ring-2 ring-[#0b0d14] ${
+                isDemoAll ? 'bg-amber-400' : 'bg-emerald-400'
               }`}
-            >
-              <span className={`h-1.5 w-1.5 rounded-full ${isDemoAll ? 'bg-amber-300' : 'bg-emerald-400'}`} />
-              {isDemoAll ? '演示' : '实时'}
-            </span>
+            />
           </button>
           <a
             href="/api/download/source"
             download
-            title="下载干净的开源源码包 (.zip)"
-            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-line bg-white/[0.03] px-3 py-1.5 text-gray-300 transition hover:border-lineLight hover:bg-white/[0.07] hover:text-white"
+            title="下载干净开源源码包 (.zip)"
+            className="flex h-10 w-10 items-center justify-center rounded-2xl border border-line bg-white/[0.03] text-gray-400 transition hover:border-lineLight hover:bg-white/[0.08] hover:text-white"
           >
-            <Download className="h-3.5 w-3.5" /> 源码包
+            <Download className="h-4 w-4" />
           </a>
-          <button
-            onClick={() => setRightOpen((o) => !o)}
-            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-line bg-white/[0.03] px-3 py-1.5 text-gray-300 transition hover:border-lineLight hover:text-white"
-            title={rightOpen ? '收起右侧 AI 助手' : '打开右侧 AI 助手'}
-          >
-            {rightOpen ? <PanelRightClose className="h-3.5 w-3.5" /> : <PanelRightOpen className="h-3.5 w-3.5" />}
-            {rightOpen ? '收起助手' : 'AI 助手'}
-          </button>
         </div>
-      </header>
+      </aside>
 
-      {/* 优雅的工作流提示条（演示模式时展示） */}
-      {!hideTip && models.some((m) => m.is_default && m.provider_type === 'demo' && (m.capability === 'image' || m.capability === 'video')) && (
-        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-amber-400/20 bg-gradient-to-r from-amber-500/[0.09] via-sky-500/[0.06] to-transparent px-5 py-2 text-xs text-amber-100/90">
-          <span className="inline-flex items-center gap-1.5 font-medium">
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-            当前处于演示引擎（生成占位概念图）
-          </span>
-          <button
-            onClick={() => setModelsOpen(true)}
-            className="rounded-full bg-amber-300 px-3 py-0.5 text-[11px] font-semibold text-black transition hover:bg-amber-200"
-          >
-            接入真实模型
-          </button>
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-gray-400">
-            <button onClick={() => window.dispatchEvent(new Event('start-script'))} className="hover:text-white">
-              ① 右侧贴文案
+      {/* 右侧主区域（极简通透顶栏 + 工作台主体 + 右侧 AI 助手） */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        {/* 极简通透顶栏 */}
+        <header className="glass-panel z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-line px-6">
+          {/* 左侧：项目切换与画风状态 */}
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex items-center gap-1 rounded-xl border border-line bg-white/[0.03] p-1">
+              <select
+                value={activeProjectId ?? ''}
+                onChange={(e) => setActiveProjectId(Number(e.target.value))}
+                className="max-w-[210px] rounded-lg bg-transparent px-2.5 py-1 text-xs font-semibold text-white outline-none hover:bg-white/[0.04]"
+              >
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                onClick={handleNewProject}
+                className="rounded-lg p-1.5 text-gray-400 transition hover:bg-white/[0.08] hover:text-white"
+                title="新建画布项目"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                onClick={handleRenameProject}
+                className="rounded-lg p-1.5 text-gray-400 transition hover:bg-white/[0.08] hover:text-white"
+                title="项目改名"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+              <button
+                onClick={handleDeleteProject}
+                className="rounded-lg p-1.5 text-gray-400 transition hover:bg-red-500/15 hover:text-red-400"
+                title="删除项目"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            {project && (
+              <div className="hidden items-center gap-2 md:flex">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white/[0.03] px-3 py-1 text-xs text-gray-300">
+                  <Palette className="h-3 w-3 text-teal-400" />
+                  <span className="max-w-[140px] truncate">{project.selected_style || '待锁定画风'}</span>
+                </span>
+                <select
+                  value={project.aspect_ratio}
+                  onChange={(e) => handleAspectChange(e.target.value)}
+                  className="rounded-full border border-line bg-white/[0.03] px-3 py-1 text-xs text-gray-200 outline-none transition hover:border-lineLight"
+                  title="默认画面比例"
+                >
+                  <option value="9:16">竖屏 9:16</option>
+                  <option value="16:9">横屏 16:9</option>
+                  <option value="1:1">方形 1:1</option>
+                  <option value="3:4">海报 3:4</option>
+                </select>
+              </div>
+            )}
+          </div>
+
+          {/* 右侧：模型调度与 AI 助手开关 */}
+          <div className="flex shrink-0 items-center gap-2.5 text-xs">
+            <button
+              onClick={() => setModelsOpen(true)}
+              className="inline-flex items-center gap-2 rounded-full border border-sky-400/30 bg-gradient-to-r from-teal-500/15 via-sky-500/15 to-violet-500/15 px-3.5 py-1.5 font-medium text-sky-100 transition hover:border-sky-300/50 hover:brightness-110"
+            >
+              <Cpu className="h-3.5 w-3.5 text-sky-300" />
+              <span>模型配置</span>
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                  isDemoAll ? 'bg-amber-400/20 text-amber-200' : 'bg-emerald-400/20 text-emerald-200'
+                }`}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${isDemoAll ? 'bg-amber-300' : 'bg-emerald-400'}`} />
+                {isDemoAll ? '演示模式' : '真实模型'}
+              </span>
             </button>
-            <span>→</span>
-            <button onClick={() => setView('assets')} className="hover:text-white">
-              ② 生成资产
-            </button>
-            <span>→</span>
-            <button onClick={() => setView('storyboard')} className="hover:text-white">
-              ③ 分镜出图/视频/配音
-            </button>
-            <span>→</span>
-            <button onClick={() => setView('editor')} className="hover:text-white">
-              ④ 一键成片
+            <button
+              onClick={() => setRightOpen((o) => !o)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 transition ${
+                rightOpen
+                  ? 'border-white/15 bg-white/10 text-white'
+                  : 'border-line bg-white/[0.03] text-gray-300 hover:border-lineLight hover:text-white'
+              }`}
+              title={rightOpen ? '收起右侧 AI 助手（获得更宽广画布）' : '打开右侧 AI 助手'}
+            >
+              {rightOpen ? <PanelRightClose className="h-3.5 w-3.5" /> : <PanelRightOpen className="h-3.5 w-3.5" />}
+              <span>{rightOpen ? '收起助手' : 'AI 助手'}</span>
             </button>
           </div>
-          <button onClick={() => setHideTip(true)} className="ml-auto text-gray-500 transition hover:text-white" title="关闭提示">
-            ✕
-          </button>
-        </div>
-      )}
+        </header>
 
-      {/* 主体工作区 + 右侧 AI 助手 */}
-      <div className="flex flex-1 overflow-hidden">
-        <main className="flex-1 overflow-hidden">
-          {!detail ? (
-            <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-gray-400">
-              <div className="h-8 w-8 animate-spin rounded-full border-2 border-sky-400/30 border-t-sky-400" />
-              <span>正在加载画布工作台...</span>
+        {/* 轻量演示引导条（可关闭） */}
+        {!hideTip && models.some((m) => m.is_default && m.provider_type === 'demo' && (m.capability === 'image' || m.capability === 'video')) && (
+          <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-amber-400/15 bg-gradient-to-r from-amber-500/[0.08] via-sky-500/[0.05] to-transparent px-6 py-1.5 text-xs text-amber-100/90">
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+              当前运行在内置演示引擎（零配置即可全流程出片）
+            </span>
+            <button
+              onClick={() => setModelsOpen(true)}
+              className="rounded-full bg-amber-300 px-2.5 py-0.5 text-[11px] font-semibold text-black transition hover:bg-amber-200"
+            >
+              接入真实 API
+            </button>
+            <div className="hidden items-center gap-1.5 text-[11px] text-gray-400 lg:flex">
+              <button onClick={() => window.dispatchEvent(new Event('start-script'))} className="hover:text-white">
+                ① 拖入文案
+              </button>
+              <span>→</span>
+              <button onClick={() => setView('assets')} className="hover:text-white">
+                ② 批量出资产
+              </button>
+              <span>→</span>
+              <button onClick={() => setView('storyboard')} className="hover:text-white">
+                ③ 分镜与配音
+              </button>
+              <span>→</span>
+              <button onClick={() => setView('editor')} className="hover:text-white">
+                ④ 一键剪辑成片
+              </button>
             </div>
-          ) : view === 'assets' ? (
-            <AssetsView
-              projectId={detail.project.id}
-              assets={detail.assets}
-              shots={detail.shots}
-              models={models}
-              exportCount={detail.exports.length}
-              onRefresh={refreshAll}
-              onSwitchView={setView}
-              onToast={showToast}
-            />
-          ) : view === 'canvas' ? (
-            <CanvasView
-              projectId={detail.project.id}
-              refreshToken={refreshToken}
-              models={models}
-              onRefresh={refreshAll}
-              onSwitchView={setView}
-              onToast={showToast}
-            />
-          ) : view === 'storyboard' ? (
-            <StoryboardView
-              projectId={detail.project.id}
-              shots={detail.shots}
-              assets={detail.assets}
-              models={models}
-              onRefresh={refreshAll}
-              onSwitchView={setView}
-              onToast={showToast}
-            />
-          ) : view === 'studio' ? (
-            <StudioView
-              projectId={detail.project.id}
-              assets={detail.assets}
-              models={models}
-              defaultAspectRatio={detail.project.aspect_ratio}
-              onRefresh={refreshAll}
-              onToast={showToast}
-            />
-          ) : (
-            <EditorView
+            <button onClick={() => setHideTip(true)} className="ml-auto text-gray-500 transition hover:text-white" title="关闭提示">
+              ✕
+            </button>
+          </div>
+        )}
+
+        {/* 中央工作区 + 右侧 AI 拆解助手 */}
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <main className="min-w-0 flex-1 overflow-hidden">
+            {!detail ? (
+              <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-gray-400">
+                <div className="h-9 w-9 animate-spin rounded-full border-2 border-sky-400/30 border-t-sky-400" />
+                <span>正在唤醒工作台...</span>
+              </div>
+            ) : view === 'assets' ? (
+              <AssetsView
+                projectId={detail.project.id}
+                assets={detail.assets}
+                shots={detail.shots}
+                models={models}
+                exportCount={detail.exports.length}
+                onRefresh={refreshAll}
+                onSwitchView={setView}
+                onToast={showToast}
+              />
+            ) : view === 'canvas' ? (
+              <CanvasView
+                projectId={detail.project.id}
+                refreshToken={refreshToken}
+                models={models}
+                onRefresh={refreshAll}
+                onSwitchView={setView}
+                onToast={showToast}
+              />
+            ) : view === 'storyboard' ? (
+              <StoryboardView
+                projectId={detail.project.id}
+                shots={detail.shots}
+                assets={detail.assets}
+                models={models}
+                onRefresh={refreshAll}
+                onSwitchView={setView}
+                onToast={showToast}
+              />
+            ) : view === 'studio' ? (
+              <StudioView
+                projectId={detail.project.id}
+                assets={detail.assets}
+                models={models}
+                defaultAspectRatio={detail.project.aspect_ratio}
+                onRefresh={refreshAll}
+                onToast={showToast}
+              />
+            ) : (
+              <EditorView
+                project={detail.project}
+                shots={detail.shots}
+                exportsList={detail.exports}
+                onRefresh={refreshAll}
+                onToast={showToast}
+              />
+            )}
+          </main>
+
+          {rightOpen && detail && (
+            <RightAgentPanel
               project={detail.project}
-              shots={detail.shots}
-              exportsList={detail.exports}
-              onRefresh={refreshAll}
+              messages={detail.messages}
+              models={models}
+              onUpdated={refreshAll}
+              onOpenModels={() => setModelsOpen(true)}
               onToast={showToast}
             />
           )}
-        </main>
-
-        {rightOpen && detail && (
-          <RightAgentPanel
-            project={detail.project}
-            messages={detail.messages}
-            models={models}
-            onUpdated={refreshAll}
-            onOpenModels={() => setModelsOpen(true)}
-            onToast={showToast}
-          />
-        )}
+        </div>
       </div>
 
-      {/* 底部等待任务条与多模型弹窗 */}
       <BusyBar />
       <ModelManagerModal
         open={modelsOpen}
@@ -429,19 +483,18 @@ export function App() {
         onRefresh={loadModels}
       />
 
-      {/* 高级全局轻提示 */}
       {toast && (
         <div
           className={`fixed bottom-6 left-1/2 z-[70] flex -translate-x-1/2 animate-fadeIn items-center gap-2 rounded-full border px-4 py-2 text-xs font-medium shadow-2xl backdrop-blur-xl ${
             toast.isErr
               ? 'border-red-500/40 bg-[#240d12]/95 text-red-100'
-              : 'border-sky-400/35 bg-[#0f1726]/95 text-sky-50'
+              : 'border-sky-400/35 bg-[#0c1424]/95 text-sky-50'
           }`}
         >
           {toast.isErr ? (
             <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-400" />
           ) : (
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-teal-400" />
           )}
           <span>{toast.text}</span>
         </div>
