@@ -203,7 +203,7 @@ const CanvasInner: React.FC<Props> = ({
   onSwitchView,
   onToast,
 }) => {
-  const { screenToFlowPosition } = useReactFlow()
+  const { screenToFlowPosition, setCenter } = useReactFlow()
   const [canvasMode, setCanvasMode] = useState<'pipeline' | 'free'>('pipeline')
   const [freeBoards, setFreeBoards] = useState<FreeCanvasBoard[]>([{ id: 'main', name: '主画板 · 灵感编排', nodes: [], edges: [] }])
   const [activeBoardId, setActiveBoardId] = useState('main')
@@ -214,6 +214,16 @@ const CanvasInner: React.FC<Props> = ({
   const [groups, setGroups] = useState<CanvasGroup[]>([])
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([])
   const [templatesOpen, setTemplatesOpen] = useState(false)
+  const [tplModalOpen, setTplModalOpen] = useState(false)
+  const [tplMode, setTplMode] = useState<'custom' | 'from_canvas'>('custom')
+  const [tplName, setTplName] = useState('')
+  const [tplCategory, setTplCategory] = useState('个人模板')
+  const [tplDesc, setTplDesc] = useState('')
+  const [tplSteps, setTplSteps] = useState<{ kind: string; title: string; prompt: string }[]>([
+    { kind: 'text', title: '剧情提示词', prompt: '写上核心冲突与氛围关键词' },
+    { kind: 'storyboard_grid', title: '四宫格选镜', prompt: '一次出 4 张备选构图' },
+    { kind: 'shot', title: '正式分镜 01', prompt: '挑选满意画面转成正式分镜视频' },
+  ])
   const [loading, setLoading] = useState(false)
   const [selectedNode, setSelectedNode] = useState<any | null>(null)
   const [nodeModelId, setNodeModelId] = useState<string>('')
@@ -870,6 +880,125 @@ const CanvasInner: React.FC<Props> = ({
     }
   }
 
+  const handleSaveNewTemplate = async () => {
+    const cleanName = tplName.trim()
+    if (!cleanName) {
+      onToast('请先填写模板名称', true)
+      return
+    }
+    setBusy(true)
+    try {
+      let tplNodes: any[] = []
+      let tplEdges: any[] = []
+      if (tplMode === 'from_canvas') {
+        const picked = nodes.filter((n) => n.selected && n.type !== 'groupNode' && !['script-main', 'style-lock', 'export-final'].includes(n.id))
+        const pool = picked.length >= 2 ? picked : nodes.filter((n) => n.type !== 'groupNode' && !['script-main', 'style-lock', 'export-final'].includes(n.id))
+        if (!pool.length) {
+          onToast('当前画布没有可保存的节点', true)
+          return
+        }
+        const baseX = Math.min(...pool.map((n) => n.position?.x || 0))
+        const baseY = Math.min(...pool.map((n) => n.position?.y || 0))
+        tplNodes = pool.map((n) => ({
+          key: n.id,
+          kind: n.data.kind === 'shot_image' || n.data.kind === 'shot_video' ? 'shot' : n.data.kind || 'text',
+          title: n.data.title || '节点',
+          badge: n.data.badge || '',
+          prompt: n.data.prompt || n.data.subtitle || '',
+          dx: Math.round((n.position?.x || 0) - baseX),
+          dy: Math.round((n.position?.y || 0) - baseY),
+        }))
+        const idSet = new Set(pool.map((n) => n.id))
+        tplEdges = edges.filter((e) => idSet.has(e.source) && idSet.has(e.target)).map((e) => ({ source: e.source, target: e.target }))
+      } else {
+        const validSteps = tplSteps.filter((st) => st.title.trim())
+        if (!validSteps.length) {
+          onToast('至少保留一个步骤节点', true)
+          return
+        }
+        tplNodes = validSteps.map((st, idx) => ({
+          key: `s${idx}`,
+          kind: st.kind,
+          title: st.title.trim(),
+          badge: st.kind === 'shot' ? '分镜' : st.kind === 'storyboard_grid' ? '四宫格' : st.kind === 'image' ? '生图' : st.kind === 'video' ? '视频' : '文本',
+          prompt: st.prompt.trim(),
+          dx: idx * 330,
+          dy: 0,
+        }))
+        tplEdges = validSteps.slice(0, -1).map((_, idx) => ({ source: `s${idx}`, target: `s${idx + 1}` }))
+      }
+      await api.createWorkflowTemplate({
+        name: cleanName,
+        description: tplDesc.trim() || `包含 ${tplNodes.length} 个步骤节点的工作流模板`,
+        category: tplCategory,
+        nodes: tplNodes,
+        edges: tplEdges,
+      })
+      setTplModalOpen(false)
+      setTplName('')
+      setTplDesc('')
+      await loadTemplates()
+      onToast(`已新增模板「${cleanName}」，随时可一键展开到画布空白区！`)
+    } catch (err: any) {
+      onToast(err.message || '新增模板失败', true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleApplyTemplate = async (t: WorkflowTemplate) => {
+    try {
+      if (canvasMode === 'free') {
+        const newBoardId = `bd-${Date.now().toString(36)}`
+        const newNodes = (t.nodes || []).map((tn: any, idx: number) => ({
+          id: `free-${newBoardId}-${idx}`,
+          type: 'studioNode',
+          position: { x: 140 + Number(tn.dx ?? idx * 320), y: 180 + Number(tn.dy ?? 0) },
+          data: {
+            kind: tn.kind === 'shot' ? 'text' : tn.kind || 'text',
+            title: tn.title || '模板节点',
+            badge: tn.badge || '模板',
+            subtitle: tn.prompt || tn.description || '',
+            prompt: tn.prompt || '',
+            status: 'idle',
+          },
+        }))
+        const keyToId: Record<string, string> = {}
+        ;(t.nodes || []).forEach((tn: any, idx: number) => {
+          keyToId[String(tn.key ?? idx)] = newNodes[idx].id
+        })
+        const newEdges = (t.edges || [])
+          .map((te: any, idx: number) => ({
+            id: `fe-${newBoardId}-${idx}`,
+            source: keyToId[String(te.source)],
+            target: keyToId[String(te.target)],
+            animated: true,
+          }))
+          .filter((e: any) => e.source && e.target)
+        const nb: FreeCanvasBoard = { id: newBoardId, name: t.name, nodes: newNodes, edges: newEdges }
+        const nextBoards = [...freeBoards, nb]
+        setFreeBoards(nextBoards)
+        setActiveBoardId(newBoardId)
+        setNodes(newNodes)
+        setEdges(newEdges)
+        await api.saveFreeCanvas(projectId, { active_board_id: newBoardId, boards: nextBoards })
+        onToast(`已在新自由画板「${t.name}」展开模板，未影响原有画板！`)
+        return
+      }
+      const res = await api.applyWorkflowTemplate(projectId, t.id)
+      await onRefresh()
+      await loadGraph()
+      if (res.focus) {
+        window.setTimeout(() => {
+          setCenter(res.focus!.x, res.focus!.y, { zoom: 0.78, duration: 450 })
+        }, 120)
+      }
+      onToast(`已在画布下方空白区展开模板「${t.name}」（+${res.created_count} 节点）`)
+    } catch (err: any) {
+      onToast(err.message || '套用模板失败', true)
+    }
+  }
+
   const handleResetLayout = async () => {
     try {
       await api.resetCanvasLayout(projectId)
@@ -1291,9 +1420,20 @@ const CanvasInner: React.FC<Props> = ({
             <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
               <Bookmark className="h-3.5 w-3.5 text-teal-400" /> 工作流模板库 ({templates.length})
             </div>
-            <button onClick={() => setTemplatesOpen(false)} className="rounded-lg p-1 text-gray-400 hover:text-white">
-              <X className="h-3.5 w-3.5" />
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => {
+                  setTplMode('custom')
+                  setTplModalOpen(true)
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-300 transition hover:bg-sky-500/25"
+              >
+                <Plus className="h-3 w-3" /> 新增
+              </button>
+              <button onClick={() => setTemplatesOpen(false)} className="rounded-lg p-1 text-gray-400 hover:text-white">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
           <div className="flex-1 space-y-2.5 overflow-y-auto p-3 text-xs">
             {templates.map((t) => (
@@ -1305,16 +1445,7 @@ const CanvasInner: React.FC<Props> = ({
                 <p className="mt-1 text-[11px] leading-relaxed text-gray-400">{t.description || `${t.nodes.length} 个节点`}</p>
                 <div className="mt-2.5 flex items-center gap-1.5">
                   <button
-                    onClick={async () => {
-                      try {
-                        const res = await api.applyWorkflowTemplate(projectId, t.id)
-                        await onRefresh()
-                        await loadGraph()
-                        onToast(`已在画布展开模板「${t.name}」（+${res.created_count} 节点）`)
-                      } catch (err: any) {
-                        onToast(err.message || '套用模板失败', true)
-                      }
-                    }}
+                    onClick={() => void handleApplyTemplate(t)}
                     className="btn-aurora flex-1 rounded-xl py-1.5 text-[11px] font-semibold"
                   >
                     一键展开到画布
@@ -1338,7 +1469,7 @@ const CanvasInner: React.FC<Props> = ({
       )}
 
       {/* 底部居中极简悬浮操作坞（全主题高对比清晰可读） */}
-      <div className="glass-panel absolute bottom-5 left-1/2 z-10 flex max-w-[96%] -translate-x-1/2 items-center gap-1.5 overflow-x-auto whitespace-nowrap rounded-full border border-lineLight px-3.5 py-2 shadow-2xl">
+      <div className="glass-panel absolute bottom-5 left-1/2 z-10 flex max-w-[96%] -translate-x-1/2 items-center gap-1 overflow-x-auto whitespace-nowrap rounded-full border border-lineLight px-3 py-1.5 shadow-2xl">
         <button
           disabled={busy}
           onClick={() => setQuickPlotOpen(true)}
@@ -1795,6 +1926,175 @@ const CanvasInner: React.FC<Props> = ({
               )}
             </>
           )}
+        </div>
+      )}
+
+      {/* 新增工作流模板弹窗 */}
+      {tplModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
+          onClick={() => !busy && setTplModalOpen(false)}
+        >
+          <div
+            className="glass-card w-full max-w-lg animate-modalIn rounded-3xl p-5 shadow-2xl text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between border-b border-line pb-3">
+              <div className="flex items-center gap-2">
+                <Bookmark className="h-4 w-4 text-teal-400" />
+                <span className="text-sm font-semibold text-white">新增工作流模板</span>
+              </div>
+              <button
+                disabled={busy}
+                onClick={() => setTplModalOpen(false)}
+                className="rounded-lg p-1 text-gray-400 hover:bg-white/[0.08] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTplMode('custom')}
+                  className={`flex-1 rounded-xl border py-2 font-semibold transition ${
+                    tplMode === 'custom' ? 'theme-pill-active border-transparent' : 'border-line bg-white/[0.03] text-gray-300'
+                  }`}
+                >
+                  快速新建步骤流
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTplMode('from_canvas')}
+                  className={`flex-1 rounded-xl border py-2 font-semibold transition ${
+                    tplMode === 'from_canvas' ? 'theme-pill-active border-transparent' : 'border-line bg-white/[0.03] text-gray-300'
+                  }`}
+                >
+                  从当前画布保存
+                </button>
+              </div>
+
+              <div className="grid grid-cols-[1fr_130px] gap-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-gray-400">模板名称</label>
+                  <input
+                    autoFocus
+                    value={tplName}
+                    onChange={(e) => setTplName(e.target.value)}
+                    placeholder="例如：我的悬疑反转三镜流"
+                    className="w-full rounded-xl border border-line bg-[#0b0e16] px-3 py-2 text-xs text-white outline-none focus:border-sky-400/60"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-gray-400">分类</label>
+                  <select
+                    value={tplCategory}
+                    onChange={(e) => setTplCategory(e.target.value)}
+                    className="w-full rounded-xl border border-line bg-[#0b0e16] px-2.5 py-2 text-xs text-white outline-none"
+                  >
+                    <option value="个人模板">个人模板</option>
+                    <option value="悬疑短剧">悬疑短剧</option>
+                    <option value="短剧流水线">短剧流水线</option>
+                    <option value="商业带货">商业带货</option>
+                    <option value="动漫绘本">动漫绘本</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-gray-400">简介（可不填）</label>
+                <input
+                  value={tplDesc}
+                  onChange={(e) => setTplDesc(e.target.value)}
+                  placeholder="简单写一下适合什么剧情场景..."
+                  className="w-full rounded-xl border border-line bg-[#0b0e16] px-3 py-2 text-xs text-white outline-none focus:border-sky-400/60"
+                />
+              </div>
+
+              {tplMode === 'custom' ? (
+                <div className="space-y-2 rounded-2xl border border-line bg-white/[0.02] p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-medium text-gray-400">流程步骤（会自动从左到右连线）</span>
+                    <button
+                      type="button"
+                      onClick={() => setTplSteps((prev) => [...prev, { kind: 'shot', title: `分镜步骤 ${prev.length + 1}`, prompt: '' }])}
+                      className="text-[11px] font-semibold text-sky-400 hover:underline"
+                    >
+                      + 加一步
+                    </button>
+                  </div>
+                  <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
+                    {tplSteps.map((st, idx) => (
+                      <div key={idx} className="flex items-center gap-1.5">
+                        <select
+                          value={st.kind}
+                          onChange={(e) =>
+                            setTplSteps((prev) => prev.map((it, i) => (i === idx ? { ...it, kind: e.target.value } : it)))
+                          }
+                          className="w-24 rounded-lg border border-line bg-[#0b0e16] px-1.5 py-1.5 text-[11px] text-white outline-none"
+                        >
+                          <option value="text">文本</option>
+                          <option value="image">生图</option>
+                          <option value="storyboard_grid">四宫格</option>
+                          <option value="shot">分镜视频</option>
+                          <option value="video">视频</option>
+                        </select>
+                        <input
+                          value={st.title}
+                          onChange={(e) =>
+                            setTplSteps((prev) => prev.map((it, i) => (i === idx ? { ...it, title: e.target.value } : it)))
+                          }
+                          placeholder="步骤标题"
+                          className="w-32 rounded-lg border border-line bg-[#0b0e16] px-2 py-1.5 text-[11px] text-white outline-none"
+                        />
+                        <input
+                          value={st.prompt}
+                          onChange={(e) =>
+                            setTplSteps((prev) => prev.map((it, i) => (i === idx ? { ...it, prompt: e.target.value } : it)))
+                          }
+                          placeholder="默认提示词（可选）"
+                          className="min-w-0 flex-1 rounded-lg border border-line bg-[#0b0e16] px-2 py-1.5 text-[11px] text-white outline-none"
+                        />
+                        {tplSteps.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setTplSteps((prev) => prev.filter((_, i) => i !== idx))}
+                            className="p-1 text-gray-400 hover:text-red-400"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <p className="rounded-2xl border border-line bg-white/[0.02] p-3 text-[11px] leading-relaxed text-gray-400">
+                  会自动打包你当前画布里按住 Shift 选中的节点（若没选 2 个以上，则打包当前画布全部创作节点及其连线），保存后可在任意项目里一键展开到下方空白区。
+                </p>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setTplModalOpen(false)}
+                  className="rounded-xl border border-line px-4 py-2 text-gray-300 hover:border-lineLight hover:text-white"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleSaveNewTemplate()}
+                  className="btn-aurora inline-flex items-center gap-1.5 rounded-xl px-4 py-2 font-semibold disabled:opacity-50"
+                >
+                  {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Bookmark className="h-3.5 w-3.5" />}
+                  保存到模板库
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

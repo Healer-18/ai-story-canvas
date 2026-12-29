@@ -271,7 +271,10 @@ export const api = {
     req<WorkflowTemplate>('/api/canvas/templates', { method: 'POST', body: JSON.stringify(payload) }),
   deleteWorkflowTemplate: (id: number) => req<{ ok: boolean }>(`/api/canvas/templates/${id}`, { method: 'DELETE' }),
   applyWorkflowTemplate: (projectId: number, templateId: number) =>
-    req<{ ok: boolean; group_id: string; created_count: number }>(`/api/projects/${projectId}/canvas/templates/${templateId}/apply`, { method: 'POST' }),
+    req<{ ok: boolean; group_id: string; created_count: number; focus?: { x: number; y: number } }>(
+      `/api/projects/${projectId}/canvas/templates/${templateId}/apply`,
+      { method: 'POST' },
+    ),
   getFreeCanvas: (projectId: number) => req<FreeCanvasState>(`/api/projects/${projectId}/canvas/free`),
   saveFreeCanvas: (projectId: number, payload: { active_board_id: string; boards: FreeCanvasBoard[] }) =>
     req<{ ok: boolean } & FreeCanvasState>(`/api/projects/${projectId}/canvas/free`, { method: 'PUT', body: JSON.stringify(payload) }),

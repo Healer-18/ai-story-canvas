@@ -415,7 +415,7 @@ export function App() {
             title={
               updateInfo?.has_update
                 ? `发现新版本 v${updateInfo.latest_version}（点击无损覆盖更新）`
-                : `软件更新中心（当前已是最新 v${updateInfo?.current_version || '3.4.0'}）`
+                : `软件更新中心（当前已是最新 v${updateInfo?.current_version || '3.4.1'}）`
             }
             className="relative flex h-9 w-10 items-center justify-center rounded-xl border border-line bg-white/[0.04] text-gray-300 transition hover:border-lineLight hover:text-white"
           >
@@ -792,12 +792,12 @@ export function App() {
 
       {toast && (
         <div
-          className={`fixed bottom-6 left-1/2 z-[80] flex -translate-x-1/2 items-center gap-2 rounded-full border px-4 py-2 text-xs font-medium shadow-2xl backdrop-blur-xl ${
-            toast.isErr ? 'border-red-500/40 bg-[#240d12]/95 text-red-100' : 'border-lineLight bg-[#11151d]/95 text-gray-100'
+          className={`fixed top-[68px] left-1/2 z-[80] flex max-w-[90vw] -translate-x-1/2 items-center gap-2 rounded-full border px-4 py-2 text-xs font-medium shadow-2xl backdrop-blur-xl ${
+            toast.isErr ? 'toast-banner-err' : 'toast-banner'
           }`}
         >
-          {toast.isErr ? <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-400" /> : <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />}
-          <span>{toast.text}</span>
+          {toast.isErr ? <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-500" /> : <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" />}
+          <span className="truncate">{toast.text}</span>
         </div>
       )}
     </div>

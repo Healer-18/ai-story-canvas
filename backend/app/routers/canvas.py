@@ -1028,7 +1028,17 @@ def apply_workflow_template(project_id: int, template_id: int, db: Session = Dep
     tpl_edges = json.loads(t.edges_json or "[]")
     push_canvas_snapshot(db, project_id, f"展开模板「{t.name}」前")
     meta = _get_or_create_meta(db, project_id)
-    base_x, base_y = 420.0, 620.0
+
+    # 动态计算当前画布所有节点和分组框的最底端，确保新展开的模板绝不覆盖原有内容
+    current_graph = _build_canvas_payload(project_id, db)
+    bottom_y = 420.0
+    for n in current_graph["nodes"]:
+        ny0 = float((n.get("position") or {}).get("y", 0))
+        nh0 = float((n.get("style") or {}).get("height", 260)) if n.get("type") == "groupNode" else 260.0
+        bottom_y = max(bottom_y, ny0 + nh0)
+    base_x = 380.0
+    base_y = round(bottom_y + 140.0, 1)
+
     id_map: Dict[str, str] = {}
     created_ids: List[str] = []
     min_x, min_y, max_x, max_y = 99999.0, 99999.0, -99999.0, -99999.0
@@ -1054,8 +1064,11 @@ def apply_workflow_template(project_id: int, template_id: int, db: Session = Dep
             db.add(s)
             db.flush()
             nid = f"shot-img-{s.id}"
+            vid_nid = f"shot-vid-{s.id}"
             _save_node_pos(meta, nid, nx, ny)
-            _save_node_pos(meta, f"shot-vid-{s.id}", nx + 330, ny)
+            _save_node_pos(meta, vid_nid, nx + 330, ny)
+            created_ids.append(vid_nid)
+            max_x = max(max_x, nx + 330 + 280)
         else:
             a = Asset(
                 project_id=project_id,
@@ -1104,7 +1117,13 @@ def apply_workflow_template(project_id: int, template_id: int, db: Session = Dep
     meta.groups_json = json.dumps(groups, ensure_ascii=False)
     _save_node_pos(meta, gid, gx, gy)
     db.commit()
-    return {"ok": True, "group_id": gid, "created_count": len(created_ids)}
+    return {
+        "ok": True,
+        "group_id": gid,
+        "created_count": len(created_ids),
+        "base_y": base_y,
+        "focus": {"x": round(gx + gw / 2, 1), "y": round(gy + gh / 2, 1)},
+    }
 
 
 def _default_free_canvas_state() -> Dict[str, Any]:

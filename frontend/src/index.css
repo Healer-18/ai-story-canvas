@@ -211,6 +211,46 @@ body {
   color: #0f172a !important;
 }
 
+/* 全局提示条（Toast）：深浅 5 套主题下均保证高对比清晰可读 */
+.toast-banner {
+  background-color: rgba(17, 22, 34, 0.96);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+}
+.toast-banner span {
+  color: #f8fafc;
+}
+.toast-banner-err {
+  background-color: rgba(42, 16, 22, 0.96);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+.toast-banner-err span {
+  color: #fecaca;
+}
+[data-theme='paper'] .toast-banner,
+[data-theme='glacier'] .toast-banner {
+  background-color: #ffffff !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+  color: #0f172a !important;
+  box-shadow: 0 14px 36px -10px rgba(15, 23, 42, 0.2) !important;
+}
+[data-theme='paper'] .toast-banner span,
+[data-theme='glacier'] .toast-banner span {
+  color: #0f172a !important;
+}
+[data-theme='paper'] .toast-banner-err,
+[data-theme='glacier'] .toast-banner-err {
+  background-color: #fef2f2 !important;
+  border-color: rgba(220, 38, 38, 0.28) !important;
+  color: #991b1b !important;
+  box-shadow: 0 14px 36px -10px rgba(220, 38, 38, 0.16) !important;
+}
+[data-theme='paper'] .toast-banner-err span,
+[data-theme='glacier'] .toast-banner-err span {
+  color: #991b1b !important;
+}
+
 /* 针对两套浅色主题（宣纸素白 & 冰川雾灰）统一反转文字与深色底色类 */
 [data-theme='paper'] .glass-card,
 [data-theme='glacier'] .glass-card {
