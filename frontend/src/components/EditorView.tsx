@@ -87,12 +87,12 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
   return (
     <div className="flex h-full flex-col overflow-hidden">
       {/* 顶部控制条 */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-7 py-5">
         <div>
-          <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight text-white">
-            <Clapperboard className="h-5 w-5 text-teal-400" /> 专业非编剪辑台
+          <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight text-white">
+            <Clapperboard className="h-5 w-5 text-sky-400" /> 专业非编剪辑台
           </h1>
-          <p className="mt-0.5 text-xs text-gray-400">
+          <p className="mt-1 text-xs text-gray-500">
             暗房成片监视器 + 多轨时间轴，自动保留视频原声或对齐配音，一键烧录字幕与 BGM 导出 MP4
           </p>
         </div>

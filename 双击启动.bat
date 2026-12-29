@@ -58,7 +58,15 @@ timeout /t 1 /nobreak >nul
 goto wait
 
 :open
-start "" msedge --app=%URL% >nul 2>&1 || start "" %URL%
+set "APP_PROFILE=%ROOT%\backend\data\_client_profile"
+if not exist "%APP_PROFILE%" mkdir "%APP_PROFILE%" >nul 2>&1
+if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" (
+    start "" "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" --user-data-dir="%APP_PROFILE%" --app="%URL%/?v=2.3.0" --new-window >nul 2>&1
+) else if exist "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" (
+    start "" "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" --user-data-dir="%APP_PROFILE%" --app="%URL%/?v=2.3.0" --new-window >nul 2>&1
+) else (
+    start "" msedge --user-data-dir="%APP_PROFILE%" --app="%URL%/?v=2.3.0" --new-window >nul 2>&1 || start "" "%URL%/?v=2.3.0"
+)
 popd >nul 2>&1
 exit /b 0
 

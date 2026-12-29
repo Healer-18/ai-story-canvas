@@ -241,60 +241,48 @@ export const AssetsView: React.FC<Props> = ({
         }}
       />
 
-        {/* 顶部极简大气资产概览区 */}
-      <div className="px-7 pb-4 pt-6">
-        <div className="glass-card relative overflow-hidden rounded-2xl p-6">
-          <div className="relative flex flex-wrap items-center justify-between gap-4">
-            <div className="min-w-0">
-              <div className="flex items-center gap-3">
-                <h1 className="text-xl font-semibold tracking-tight text-white">剧组资产库</h1>
-                <span className="rounded-full border border-line bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-gray-300 tabular-nums">
-                  {readyCoreCount}/{coreAssets.length} · {progressPct}%
-                </span>
-              </div>
-              <p className="mt-1.5 text-xs text-gray-400">
-                自动提炼角色定妆、场景空镜与关键道具，统一锁定画风并实时联动无限画布
-              </p>
-
-              {/* 极简完成度细进度条 */}
-              <div className="mt-3.5 flex items-center gap-3.5">
-                <div className="h-1 w-44 overflow-hidden rounded-full bg-white/[0.08]">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-teal-400 via-sky-400 to-indigo-400 transition-all duration-500"
-                    style={{ width: `${progressPct}%` }}
-                  />
-                </div>
-                <div className="flex flex-wrap items-center gap-3 text-[11px] text-gray-400 tabular-nums">
-                  <span className="inline-flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full bg-sky-400" />角色 {counts.character || 0}</span>
-                  <span className="inline-flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full bg-emerald-400" />场景 {counts.scene || 0}</span>
-                  <span className="inline-flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full bg-cyan-400" />道具 {counts.prop || 0}</span>
-                  <span className="inline-flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full bg-violet-400" />分镜 {shots.length}</span>
-                </div>
-              </div>
+      {/* 开放式极简电影工作室标头（去重盒子，放大呼吸留白） */}
+      <div className="border-b border-line px-7 pb-5 pt-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-baseline gap-3">
+              <h1 className="text-2xl font-semibold tracking-tight text-white">剧组资产库</h1>
+              <span className="text-xs text-gray-400 tabular-nums">
+                {readyCoreCount}/{coreAssets.length} 就绪 · 角色 {counts.character || 0} · 场景 {counts.scene || 0} · 道具 {counts.prop || 0} · 分镜 {shots.length}
+              </span>
             </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                onClick={() => handleBatchGenerate('assets')}
-                disabled={batchBusy}
-                className="btn-aurora inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
-              >
-                {batchBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                {batchBusy ? '批量渲染中...' : '一键批量生成资产'}
-              </button>
-              <button
-                onClick={() => onSwitchView('storyboard')}
-                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white/[0.04] px-4 py-2 text-xs font-medium text-gray-100 transition hover:border-lineLight hover:bg-white/[0.09]"
-              >
-                进入分镜板 <ArrowRight className="h-3.5 w-3.5" />
-              </button>
+            <div className="mt-2.5 flex items-center gap-3">
+              <div className="h-[3px] w-36 overflow-hidden rounded-full bg-white/[0.08]">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-teal-400 via-sky-400 to-indigo-400 transition-all duration-500"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+              <p className="text-xs text-gray-500">自动提炼角色定妆、场景空镜与道具，实时联动无限画布</p>
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              onClick={() => handleBatchGenerate('assets')}
+              disabled={batchBusy}
+              className="btn-aurora inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
+            >
+              {batchBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+              {batchBusy ? '批量渲染中...' : '一键批量生成'}
+            </button>
+            <button
+              onClick={() => onSwitchView('storyboard')}
+              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white/[0.04] px-4 py-2 text-xs font-medium text-gray-100 transition hover:border-lineLight hover:bg-white/[0.09]"
+            >
+              进入分镜板 <ArrowRight className="h-3.5 w-3.5" />
+            </button>
           </div>
         </div>
       </div>
 
       {/* 精简工具筛选条 */}
-      <div className="mx-7 mb-4 flex flex-wrap items-center justify-between gap-2">
+      <div className="mx-7 mb-4 mt-4 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1 rounded-full border border-line bg-[#0d1018]/80 p-1">
           <button
             onClick={() => setTab('all')}
@@ -379,7 +367,7 @@ export const AssetsView: React.FC<Props> = ({
                 <div className="h-px flex-1 bg-gradient-to-r from-white/[0.08] to-transparent" />
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                 {g.items.map((a) => {
                   const busy = !!genBusyMap[a.id] || a.status === 'running'
                   const isWide = g.type === 'scene'
@@ -430,10 +418,10 @@ export const AssetsView: React.FC<Props> = ({
                         <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/65 to-transparent" />
                         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#070910] via-[#070910]/75 to-transparent" />
 
-                        {/* 顶部角标与状态 */}
-                        <div className="absolute inset-x-3 top-3 flex items-center justify-between gap-2">
+                        {/* 顶部角标与状态（克制磨砂小标，不抢海报风头） */}
+                        <div className="poster-keep-white absolute inset-x-3 top-3 flex items-center justify-between gap-2">
                           {a.badge ? (
-                            <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-medium backdrop-blur-md ${TYPE_META[g.type].badge}`}>
+                            <span className="rounded-full border border-white/15 bg-black/50 px-2.5 py-0.5 text-[10px] font-medium text-gray-100 backdrop-blur-md">
                               {a.badge}
                             </span>
                           ) : (
@@ -442,7 +430,7 @@ export const AssetsView: React.FC<Props> = ({
                           <div className="flex items-center gap-1.5">
                             {a.asset_type === 'character' && a.voice_name && (
                               <span
-                                className="inline-flex items-center gap-0.5 rounded-full border border-amber-400/40 bg-amber-500/80 px-2 py-0.5 text-[10px] font-semibold text-black backdrop-blur-md"
+                                className="inline-flex items-center gap-0.5 rounded-full border border-white/15 bg-black/55 px-2 py-0.5 text-[10px] font-medium text-amber-200 backdrop-blur-md"
                                 title={`角色专属音色：${voiceNameMap[a.voice_name] || a.voice_name}`}
                               >
                                 <Mic className="h-2.5 w-2.5" />
@@ -450,7 +438,7 @@ export const AssetsView: React.FC<Props> = ({
                               </span>
                             )}
                             {a.asset_type === 'character' && a.turnaround_url && (
-                              <span className="rounded-full border border-emerald-400/40 bg-emerald-500/80 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-md">
+                              <span className="rounded-full border border-emerald-400/35 bg-black/55 px-2 py-0.5 text-[10px] font-medium text-emerald-200 backdrop-blur-md">
                                 3视角已锁
                               </span>
                             )}

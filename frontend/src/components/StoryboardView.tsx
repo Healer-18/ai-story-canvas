@@ -127,10 +127,10 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
   return (
     <div className="flex h-full flex-col overflow-hidden">
       {/* 顶栏控制区 */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-7 py-5">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-white">电影分镜台</h1>
-          <p className="mt-0.5 text-xs text-gray-400">左首帧、中动态视频、右台词与导演提示词，每镜独立换模型制作</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-white">电影分镜台</h1>
+          <p className="mt-1 text-xs text-gray-500">左首帧、中动态视频、右台词与导演提示词，每镜独立换模型制作</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button

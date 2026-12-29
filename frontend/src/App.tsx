@@ -298,7 +298,7 @@ export function App() {
           </button>
           <button
             onClick={() => setUpdateOpen(true)}
-            title={updateInfo?.has_update ? `发现新版本 v${updateInfo.latest_version}（点击无损覆盖更新）` : `检查软件更新（当前 v${updateInfo?.current_version || '2.2.0'}）`}
+            title={updateInfo?.has_update ? `发现新版本 v${updateInfo.latest_version}（点击无损覆盖更新）` : `检查软件更新（当前 v${updateInfo?.current_version || '2.3.0'}）`}
             className={`relative flex h-10 w-10 items-center justify-center rounded-2xl border transition ${
               updateInfo?.has_update
                 ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
@@ -413,6 +413,25 @@ export function App() {
                 </button>
               ))}
             </div>
+            <button
+              onClick={() => setUpdateOpen(true)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-medium transition ${
+                updateInfo?.has_update
+                  ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                  : 'border-line bg-white/[0.04] text-gray-200 hover:border-lineLight hover:bg-white/[0.09] hover:text-white'
+              }`}
+              title="检测官方新版本并支持一键纯覆盖无损升级"
+            >
+              <ArrowUpCircle className={`h-3.5 w-3.5 ${updateInfo?.has_update ? 'text-emerald-400' : 'text-gray-400'}`} />
+              {updateInfo?.has_update ? (
+                <>
+                  <span className="h-1.5 w-1.5 animate-ping rounded-full bg-emerald-400" />
+                  <span>发现 v{updateInfo.latest_version}</span>
+                </>
+              ) : (
+                <span className="tabular-nums">v{updateInfo?.current_version || '2.3.0'} · 更新</span>
+              )}
+            </button>
             <button
               onClick={() => setModelsOpen(true)}
               className="inline-flex items-center gap-2 rounded-full border border-line bg-white/[0.04] px-3.5 py-1.5 font-medium text-gray-100 transition hover:border-lineLight hover:bg-white/[0.09]"
