@@ -1,6 +1,36 @@
-# 星幕工坊（XingMu Studio）v3.2.0
+# 星幕工坊（XingMu Studio）v3.4.3
 
 **本地优先 · 开源免费的 AI 短剧创作与双模节点画布工作台**
+
+[![Latest Release](https://img.shields.io/github/v/release/Healer-18/ai-story-canvas)](https://github.com/Healer-18/ai-story-canvas/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/Healer-18/ai-story-canvas?style=social)](https://github.com/Healer-18/ai-story-canvas/stargazers)
+
+> **XingMu Studio** is a local-first, open-source AI short-drama studio: script breakdown → asset library → node canvas → storyboard → voiceover → one-click MP4 export, on Windows & macOS.
+
+![星幕工坊 · 电影分镜台](docs/screenshots/03-storyboard.png)
+
+*电影分镜台：左首帧、中动态视频、右台词与导演提示词，每镜可独立换模型制作。*
+
+## 界面展示
+
+| 剧组资产库 | 无限节点画布 |
+| :---: | :---: |
+| ![剧组资产库](docs/screenshots/01-assets.png) | ![无限节点画布](docs/screenshots/02-canvas.png) |
+| 剧本自动拆解角色 / 场景 / 道具，统一锁定画风 | 剧本流水线与自由节点双模，拉线连跑一键成片 |
+
+| 五合一自由生成台 | 专业非编剪辑台 |
+| :---: | :---: |
+| ![五合一自由生成台](docs/screenshots/05-studio.png) | ![专业非编剪辑台](docs/screenshots/04-editor.png) |
+| 文生图 / 图生图 / 文生视频 / 图生视频 / 本地对口型 | 多轨时间轴，自动烧录字幕与 BGM，一键导出 MP4 |
+
+## 一条剧本，怎么变成一集短剧
+
+1. **拆剧本**：粘贴或上传剧本，自动拆出角色、场景、道具资产库与分镜。
+2. **锁资产**：定妆、定场景、锁画风，后续每镜都按同一套风格出图，人物不乱变脸。
+3. **排分镜**：分镜台逐镜生成首帧、尾帧与动态视频，六维运镜控制推拉横移。
+4. **配声音**：8 种内置中文音色智能匹配角色，也可上传真人配音。
+5. **出成片**：非编剪辑台多轨拼接、烧录字幕、混 BGM，一键导出 MP4。
 
 下载解压即可直接打开原生无边框桌面客户端或网页端使用，**无需安装 Node.js、启动全程不弹黑框终端窗口**，支持 **Windows 与 macOS 双平台** 以及 **纯覆盖零数据丢失自动更新**。
 
@@ -45,7 +75,7 @@
 
 ### Windows
 
-1. 前往 [Releases 发行版页面](https://github.com/Healer-18/ai-story-canvas/releases/latest) 下载 `xingmu-studio-v3.2.0-win-mac-ready.zip` 并**全部解压缩**。
+1. 前往 [Releases 发行版页面](https://github.com/Healer-18/ai-story-canvas/releases/latest) 下载 `xingmu-studio-v3.4.3-win-mac-ready.zip` 并**全部解压缩**。
 2. 双击 **`启动星幕工坊.vbs`**（或 **`双击启动.bat`**）即可静默启动后台并弹出独立客户端窗口，全程无黑框终端。
 3. （可选）双击 **`创建桌面快捷方式.bat`** 在桌面生成带专属图标的无黑框启动图标；需要退出后台时双击 **`停止星幕工坊.vbs`**。
 
