@@ -355,6 +355,14 @@ body {
 [data-theme='paper'] .bg-\[\#090d17\],
 [data-theme='paper'] .bg-\[\#06080f\],
 [data-theme='paper'] .bg-\[\#06080e\],
+[data-theme='paper'] .bg-\[\#06080d\],
+[data-theme='paper'] .bg-\[\#0a0d16\],
+[data-theme='paper'] .bg-\[\#08090c\],
+[data-theme='paper'] .bg-\[\#0c0f17\],
+[data-theme='paper'] .bg-\[\#0e1118\],
+[data-theme='paper'] .bg-\[\#0f121b\],
+[data-theme='paper'] .bg-\[\#0e1320\]\/95,
+[data-theme='paper'] .bg-\[\#08121f\]\/90,
 [data-theme='glacier'] .bg-\[\#0b0e16\],
 [data-theme='glacier'] .bg-\[\#090c14\],
 [data-theme='glacier'] .bg-\[\#0d1018\],
@@ -362,8 +370,52 @@ body {
 [data-theme='glacier'] .bg-\[\#0e111b\]\/95,
 [data-theme='glacier'] .bg-\[\#090d17\],
 [data-theme='glacier'] .bg-\[\#06080f\],
-[data-theme='glacier'] .bg-\[\#06080e\] {
-  background-color: var(--xm-surface) !important;
+[data-theme='glacier'] .bg-\[\#06080e\],
+[data-theme='glacier'] .bg-\[\#06080d\],
+[data-theme='glacier'] .bg-\[\#0a0d16\],
+[data-theme='glacier'] .bg-\[\#08090c\],
+[data-theme='glacier'] .bg-\[\#0c0f17\],
+[data-theme='glacier'] .bg-\[\#0e1118\],
+[data-theme='glacier'] .bg-\[\#0f121b\],
+[data-theme='glacier'] .bg-\[\#0e1320\]\/95,
+[data-theme='glacier'] .bg-\[\#08121f\]\/90 {
+  background-color: var(--xm-surface-2) !important;
+}
+
+/* 黑金 / 青玉两套深色主题也同步切换弹窗卡片与代码块底色 */
+[data-theme='noir-gold'] .bg-\[\#0f121b\],
+[data-theme='noir-gold'] .bg-\[\#0e1118\],
+[data-theme='noir-gold'] .bg-\[\#08090c\],
+[data-theme='noir-gold'] .bg-\[\#0a0d16\],
+[data-theme='noir-gold'] .bg-\[\#0c0f17\],
+[data-theme='noir-gold'] .bg-\[\#0b0e16\],
+[data-theme='noir-gold'] .bg-\[\#090c14\],
+[data-theme='jade'] .bg-\[\#0f121b\],
+[data-theme='jade'] .bg-\[\#0e1118\],
+[data-theme='jade'] .bg-\[\#08090c\],
+[data-theme='jade'] .bg-\[\#0a0d16\],
+[data-theme='jade'] .bg-\[\#0c0f17\],
+[data-theme='jade'] .bg-\[\#0b0e16\],
+[data-theme='jade'] .bg-\[\#090c14\] {
+  background-color: var(--xm-surface-2) !important;
+}
+
+/* 浅色主题下加深彩色分类徽标文字，清晰可读 */
+[data-theme='paper'] .text-sky-300,
+[data-theme='glacier'] .text-sky-300 {
+  color: #0369a1 !important;
+}
+[data-theme='paper'] .text-emerald-300,
+[data-theme='glacier'] .text-emerald-300 {
+  color: #047857 !important;
+}
+[data-theme='paper'] .text-violet-300,
+[data-theme='glacier'] .text-violet-300 {
+  color: #6d28d9 !important;
+}
+[data-theme='paper'] .text-amber-300,
+[data-theme='glacier'] .text-amber-300 {
+  color: #b45309 !important;
 }
 
 [data-theme='paper'] .bg-white\/\[0\.03\],

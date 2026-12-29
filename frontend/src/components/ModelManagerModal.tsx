@@ -208,7 +208,7 @@ export const ModelManagerModal: React.FC<Props> = ({ open, onClose, models, pres
                   onClick={() => setActiveCap(cap)}
                   className={`rounded-full px-3 py-1.5 text-xs transition ${
                     activeCap === cap
-                      ? 'bg-white font-semibold text-black shadow'
+                      ? 'theme-pill-active shadow'
                       : 'border border-line bg-white/[0.03] text-gray-300 hover:border-lineLight hover:text-white'
                   }`}
                 >
@@ -228,8 +228,8 @@ export const ModelManagerModal: React.FC<Props> = ({ open, onClose, models, pres
                           {CAP_LABELS[m.capability]}
                         </span>
                         {m.is_default && (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-0.5 text-[10px] text-white">
-                            <Check className="h-3 w-3 text-emerald-400" /> 默认
+                          <span className="theme-pill-active inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px]">
+                            <Check className="h-3 w-3" /> 默认
                           </span>
                         )}
                       </div>

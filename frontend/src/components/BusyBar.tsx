@@ -21,7 +21,7 @@ export const BusyBar: React.FC = () => {
 
   if (!busy) return null
   return (
-    <div className="pointer-events-none fixed bottom-5 left-1/2 z-[60] flex -translate-x-1/2 animate-fadeIn items-center gap-2.5 whitespace-nowrap rounded-full border border-sky-400/35 bg-[#0e1320]/95 px-4 py-2 text-xs font-medium text-sky-50 shadow-[0_12px_36px_rgba(0,0,0,0.65),0_0_24px_rgba(56,189,248,0.2)] backdrop-blur-xl">
+    <div className="toast-banner pointer-events-none fixed top-[68px] left-1/2 z-[60] flex -translate-x-1/2 animate-fadeIn items-center gap-2.5 whitespace-nowrap rounded-full border px-4 py-2 text-xs font-medium shadow-2xl backdrop-blur-xl">
       <span className="relative flex h-4 w-4 items-center justify-center">
         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-sky-400/40" />
         <Loader2 className="relative h-3.5 w-3.5 animate-spin text-sky-400" />
