@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react'
 import {
   ArrowRight,
+  BookOpen,
   Bookmark,
   Camera,
   Clapperboard,
@@ -323,6 +324,12 @@ export const HomeView: React.FC<Props> = ({
               <p className="mt-0.5 text-xs text-gray-500">公共素材库已就绪 {libraryCount} 项，所有数据本地保存，更新永不丢失</p>
             </div>
             <div className="flex items-center gap-2 text-xs">
+              <button
+                onClick={() => onOpenView('guide')}
+                className="inline-flex items-center gap-1 rounded-full border border-line bg-white/[0.03] px-3 py-1.5 text-gray-300 transition hover:border-lineLight hover:text-white"
+              >
+                <BookOpen className="h-3.5 w-3.5" /> 使用说明书
+              </button>
               <button
                 onClick={() => onOpenView('remake')}
                 className="inline-flex items-center gap-1 rounded-full border border-line bg-white/[0.03] px-3 py-1.5 text-gray-300 transition hover:border-lineLight hover:text-white"

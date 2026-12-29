@@ -1,8 +1,10 @@
-# 星幕工坊（XingMu Studio）v3.1.0
+# 星幕工坊（XingMu Studio）v3.2.0
 
 **本地优先 · 开源免费的 AI 短剧创作与双模节点画布工作台**
 
-下载解压即可直接打开桌面客户端或网页端使用，**无需安装 Node.js、启动全程不弹黑框终端窗口**，支持 **Windows 与 macOS 双平台** 以及 **纯覆盖零数据丢失自动更新**。
+下载解压即可直接打开原生无边框桌面客户端或网页端使用，**无需安装 Node.js、启动全程不弹黑框终端窗口**，支持 **Windows 与 macOS 双平台** 以及 **纯覆盖零数据丢失自动更新**。
+
+📖 新手入门请直接查看完整中文 **[使用说明书.md](./使用说明书.md)**（软件左下角也已内置可搜索、可跳转的交互式说明书）。
 
 ---
 
@@ -43,7 +45,7 @@
 
 ### Windows
 
-1. 前往 [Releases 发行版页面](https://github.com/Healer-18/ai-story-canvas/releases/latest) 下载 `xingmu-studio-v3.1.0-win-mac-ready.zip` 并**全部解压缩**。
+1. 前往 [Releases 发行版页面](https://github.com/Healer-18/ai-story-canvas/releases/latest) 下载 `xingmu-studio-v3.2.0-win-mac-ready.zip` 并**全部解压缩**。
 2. 双击 **`启动星幕工坊.vbs`**（或 **`双击启动.bat`**）即可静默启动后台并弹出独立客户端窗口，全程无黑框终端。
 3. （可选）双击 **`创建桌面快捷方式.bat`** 在桌面生成带专属图标的无黑框启动图标；需要退出后台时双击 **`停止星幕工坊.vbs`**。
 

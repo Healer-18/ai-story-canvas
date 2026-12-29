@@ -250,7 +250,7 @@ export interface UpdateApplyResult {
   message: string
 }
 
-export type ActiveView = 'home' | 'remake' | 'prompt_lab' | 'assets' | 'library' | 'canvas' | 'storyboard' | 'studio' | 'editor' | 'extensions'
+export type ActiveView = 'home' | 'remake' | 'prompt_lab' | 'assets' | 'library' | 'canvas' | 'storyboard' | 'studio' | 'editor' | 'extensions' | 'guide'
 
 export type CanvasLaunchIntent = null | 'grid4' | 'camera3d' | 'templates'
 

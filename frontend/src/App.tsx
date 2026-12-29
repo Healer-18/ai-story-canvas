@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowUpCircle,
+  BookOpen,
   Bookmark,
   CheckCircle2,
   Clapperboard,
@@ -31,6 +32,7 @@ import { BusyBar } from './components/BusyBar'
 import { CanvasView } from './components/CanvasView'
 import { EditorView } from './components/EditorView'
 import { ExtensionsView } from './components/ExtensionsView'
+import { GuideView } from './components/GuideView'
 import { HomeView } from './components/HomeView'
 import { LibraryView } from './components/LibraryView'
 import { ModelManagerModal } from './components/ModelManagerModal'
@@ -71,6 +73,7 @@ const VIEW_LABELS: Record<ActiveView, string> = {
   studio: '自由生成台',
   editor: '剪辑成片',
   extensions: '扩展与更新',
+  guide: '使用说明书',
 }
 
 const BrandLogoXM: React.FC<{ className?: string; theme: AppTheme }> = ({ className = 'h-9 w-9', theme }) => {
@@ -340,6 +343,7 @@ export function App() {
 
   const cmdItems = [
     ...navItems.map((n) => ({ label: `前往 · ${VIEW_LABELS[n.id]}`, action: () => handleOpenView(n.id) })),
+    { label: '前往 · 使用说明书', action: () => handleOpenView('guide') },
     ...THEMES.map((t) => ({ label: `切换配色 · ${t.label}`, action: () => setTheme(t.id) })),
     { label: '新建短剧项目', action: () => handleNewProject() },
     { label: '打开模型配置', action: () => setModelsOpen(true) },
@@ -350,19 +354,19 @@ export function App() {
     <div className="flex h-screen w-screen overflow-hidden bg-canvas">
       {/* 纤细左侧图标导航轨（68px，底部仅保留唯一「更新」入口） */}
       <aside
-        className="z-30 flex w-[68px] shrink-0 flex-col items-center justify-between border-r border-line py-4"
+        className="z-30 flex w-[68px] shrink-0 flex-col items-center justify-between border-r border-line py-3"
         style={{ background: 'var(--xm-rail)' }}
       >
-        <div className="flex flex-col items-center gap-4">
+        <div className="flex min-h-0 flex-col items-center gap-3 overflow-y-auto">
           <button
             onClick={() => handleOpenView('home')}
             title="返回创作首页"
-            className="flex flex-col items-center gap-1 transition hover:scale-[1.03]"
+            className="flex shrink-0 flex-col items-center gap-1 transition hover:scale-[1.03]"
           >
             <BrandLogoXM theme={theme} className="h-9 w-9 rounded-xl shadow-md" />
           </button>
 
-          <nav className="flex flex-col items-center gap-1">
+          <nav className="flex flex-col items-center gap-0.5">
             {navItems.map((item) => {
               const Icon = item.icon
               const active = view === item.id
@@ -392,24 +396,37 @@ export function App() {
           </nav>
         </div>
 
-        {/* 全站唯一「更新」快捷入口（仅在真正发现新版本时亮起绿点） */}
-        <button
-          onClick={() => setUpdateOpen(true)}
-          title={
-            updateInfo?.has_update
-              ? `发现新版本 v${updateInfo.latest_version}（点击无损覆盖更新）`
-              : `软件更新中心（当前已是最新 v${updateInfo?.current_version || '3.1.1'}）`
-          }
-          className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-white/[0.04] text-gray-300 transition hover:border-lineLight hover:text-white"
-        >
-          <ArrowUpCircle className={`h-[18px] w-[18px] ${updateInfo?.has_update ? 'text-emerald-400' : ''}`} />
-          {updateInfo?.has_update && (
-            <span
-              className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-emerald-400 ring-2"
-              style={{ ['--tw-ring-color' as any]: 'var(--xm-rail)' }}
-            />
-          )}
-        </button>
+        {/* 左下角：使用说明书 + 唯一「更新」入口（仅发现新版亮绿点） */}
+        <div className="mt-2 flex shrink-0 flex-col items-center gap-1.5">
+          <button
+            onClick={() => handleOpenView('guide')}
+            title="使用说明书（新手入门、画布攻略与常见问题）"
+            className={`flex h-9 w-10 items-center justify-center rounded-xl border transition ${
+              view === 'guide'
+                ? 'theme-pill-active border-transparent'
+                : 'border-line bg-white/[0.04] text-gray-300 hover:border-lineLight hover:text-white'
+            }`}
+          >
+            <BookOpen className="h-[17px] w-[17px]" />
+          </button>
+          <button
+            onClick={() => setUpdateOpen(true)}
+            title={
+              updateInfo?.has_update
+                ? `发现新版本 v${updateInfo.latest_version}（点击无损覆盖更新）`
+                : `软件更新中心（当前已是最新 v${updateInfo?.current_version || '3.2.0'}）`
+            }
+            className="relative flex h-9 w-10 items-center justify-center rounded-xl border border-line bg-white/[0.04] text-gray-300 transition hover:border-lineLight hover:text-white"
+          >
+            <ArrowUpCircle className={`h-[17px] w-[17px] ${updateInfo?.has_update ? 'text-emerald-400' : ''}`} />
+            {updateInfo?.has_update && (
+              <span
+                className="absolute right-1.5 top-1 h-2 w-2 rounded-full bg-emerald-400 ring-2"
+                style={{ ['--tw-ring-color' as any]: 'var(--xm-rail)' }}
+              />
+            )}
+          </button>
+        </div>
       </aside>
 
       {/* 右侧主区域 */}
@@ -430,7 +447,7 @@ export function App() {
             <span className="text-gray-500">/</span>
             <span className="font-medium text-gray-300 whitespace-nowrap">{VIEW_LABELS[view]}</span>
 
-            {project && view !== 'home' && view !== 'extensions' && view !== 'remake' && view !== 'prompt_lab' && (
+            {project && view !== 'home' && view !== 'extensions' && view !== 'remake' && view !== 'prompt_lab' && view !== 'guide' && (
               <div className="ml-2 hidden items-center gap-1 rounded-full border border-line bg-white/[0.03] px-1 py-0.5 lg:flex">
                 <select
                   value={activeProjectId ?? ''}
@@ -614,6 +631,12 @@ export function App() {
                 onRefreshProject={refreshAll}
                 onSwitchView={(v) => handleOpenView(v)}
                 onToast={showToast}
+              />
+            ) : view === 'guide' ? (
+              <GuideView
+                onSwitchView={(v) => handleOpenView(v)}
+                onOpenModels={() => setModelsOpen(true)}
+                onOpenUpdate={() => setUpdateOpen(true)}
               />
             ) : view === 'extensions' ? (
               <ExtensionsView

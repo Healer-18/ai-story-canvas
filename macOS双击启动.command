@@ -47,7 +47,7 @@ fi
 
 PROFILE="${ROOT}/backend/data/_client_profile"
 mkdir -p "${PROFILE}"
-APP_URL="${URL}/?v=3.1.1"
+APP_URL="${URL}/?v=3.2.0"
 
 if [ -f "${ROOT}/backend/desktop_shell.py" ] && [ -x "${ROOT}/backend/.venv/bin/python" ] && "${ROOT}/backend/.venv/bin/python" -c "import webview" >/dev/null 2>&1; then
   nohup "${ROOT}/backend/.venv/bin/python" "${ROOT}/backend/desktop_shell.py" >/dev/null 2>&1 &
