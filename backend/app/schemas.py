@@ -310,3 +310,8 @@ class CanvasContinueTailRequest(BaseModel):
 
 class CanvasSnapshotRestoreRequest(BaseModel):
     snapshot_id: str = "latest"
+
+
+class ModelDiscoverRequest(BaseModel):
+    base_url: str
+    api_key: str = ""

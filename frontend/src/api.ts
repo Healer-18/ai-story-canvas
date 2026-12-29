@@ -6,6 +6,7 @@ import type {
   FreeCanvasBoard,
   FreeCanvasState,
   LibraryItem,
+  ModelCapability,
   ModelConfig,
   ModelPreset,
   ProductScriptResult,
@@ -205,6 +206,11 @@ export const api = {
   setDefaultModel: (id: number) => req<ModelConfig>(`/api/models/${id}/set-default`, { method: 'POST' }),
   deleteModel: (id: number) => req<{ ok: boolean }>(`/api/models/${id}`, { method: 'DELETE' }),
   testModel: (id: number) => req<{ ok: boolean; message: string }>(`/api/models/${id}/test`, { method: 'POST' }),
+  discoverModels: (payload: { base_url: string; api_key: string }) =>
+    req<{ ok: boolean; models: { id: string; capability: ModelCapability }[]; count: number; message: string }>('/api/models/discover', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   // 画布同步与 LibTV 融合编排
   getCanvas: (projectId: number) => req<{ nodes: any[]; edges: any[]; groups?: CanvasGroup[] }>(`/api/projects/${projectId}/canvas`),

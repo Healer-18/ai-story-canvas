@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from ..db import ModelConfig, get_db
 from ..providers import test_model_connection
-from ..schemas import ModelConfigCreate, ModelConfigUpdate
+from ..schemas import ModelConfigCreate, ModelConfigUpdate, ModelDiscoverRequest
 from ..serializers import serialize_model
 
 router = APIRouter(prefix="/api/models", tags=["models"])
@@ -232,6 +232,76 @@ def delete_model(model_id: int, db: Session = Depends(get_db)):
     db.delete(m)
     db.commit()
     return {"ok": True}
+
+
+def _infer_capability(model_id: str) -> str:
+    low = (model_id or "").lower()
+    if any(k in low for k in ("veo", "sora", "kling", "seedance", "video", "wan", "hailuo", "vidu", "runway", "luma", "cogvideo", "minimax-video")):
+        return "video"
+    if any(k in low for k in ("imagen", "image", "flux", "seedream", "dall-e", "cogview", "sdxl", "banana", "qwen-image", "gpt-image")):
+        return "image"
+    if any(k in low for k in ("tts", "speech", "whisper", "cosyvoice", "audio")):
+        return "tts"
+    return "llm"
+
+
+@router.post("/discover")
+async def discover_models(payload: ModelDiscoverRequest):
+    """根据用户填写的 Base URL 与 API Key，自动拉取平台全部可用模型列表并智能归类。"""
+    import httpx
+    from ..network_helper import humanize_exception, humanize_http_error
+    from ..providers import _gateway_v1, _is_unified_gateway, _normalize_base_url
+
+    raw_url = (payload.base_url or "").strip()
+    if not raw_url.startswith("http"):
+        return {"ok": False, "models": [], "count": 0, "message": "请先填写以 http:// 或 https:// 开头的接口地址"}
+
+    base = _gateway_v1(raw_url) if _is_unified_gateway(raw_url) else _normalize_base_url(raw_url)
+    url = f"{base}/models"
+    headers = {"Authorization": f"Bearer {(payload.api_key or '').strip() or 'none'}"}
+
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(url, headers=headers)
+            if resp.status_code >= 400:
+                return {"ok": False, "models": [], "count": 0, "message": humanize_http_error(resp.status_code, resp.text[:160])}
+            data = resp.json()
+    except Exception as exc:
+        return {"ok": False, "models": [], "count": 0, "message": humanize_exception(exc)}
+
+    raw_ids: list[str] = []
+    if isinstance(data, dict):
+        if isinstance(data.get("data"), list):
+            for it in data["data"]:
+                if isinstance(it, dict) and it.get("id"):
+                    raw_ids.append(str(it["id"]))
+        elif isinstance(data.get("models"), list):
+            for it in data["models"]:
+                if isinstance(it, dict) and (it.get("id") or it.get("name")):
+                    raw_ids.append(str(it.get("id") or it.get("name")))
+    elif isinstance(data, list):
+        for it in data:
+            if isinstance(it, dict) and it.get("id"):
+                raw_ids.append(str(it["id"]))
+
+    seen: set[str] = set()
+    items = []
+    for rid in raw_ids:
+        mid = rid.removeprefix("models/").strip()
+        if not mid or mid in seen:
+            continue
+        seen.add(mid)
+        items.append({"id": mid, "capability": _infer_capability(mid)})
+
+    if not items:
+        return {"ok": False, "models": [], "count": 0, "message": "接口已连通，但未返回可用模型列表，可手动填写模型名"}
+
+    return {
+        "ok": True,
+        "models": items,
+        "count": len(items),
+        "message": f"已自动拉取 {len(items)} 个可用模型，点击即可自动填入！",
+    }
 
 
 @router.post("/{model_id}/test")
