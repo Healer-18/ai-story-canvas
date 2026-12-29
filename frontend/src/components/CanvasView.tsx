@@ -39,7 +39,7 @@ import {
   X,
 } from 'lucide-react'
 import { api } from '../api'
-import type { ActiveView, AppTheme, CanvasGroup, ModelConfig, Shot, WorkflowTemplate } from '../types'
+import type { ActiveView, AppTheme, Asset, CanvasGroup, CanvasLaunchIntent, FreeCanvasBoard, LibraryItem, ModelConfig, Shot, WorkflowTemplate } from '../types'
 import { Director3DModal } from './Director3DModal'
 
 interface Props {
@@ -47,7 +47,11 @@ interface Props {
   refreshToken: number
   models: ModelConfig[]
   shots: Shot[]
+  assets?: Asset[]
+  libraryItems?: LibraryItem[]
   theme: AppTheme
+  launchIntent?: CanvasLaunchIntent
+  onClearLaunchIntent?: () => void
   onRefresh: () => Promise<void>
   onSwitchView: (v: ActiveView) => void
   onToast: (t: string, isErr?: boolean) => void
@@ -181,8 +185,26 @@ const GroupNode: React.FC<NodeProps> = ({ data, selected }) => {
 
 const nodeTypes = { studioNode: StudioNode, groupNode: GroupNode }
 
-const CanvasInner: React.FC<Props> = ({ projectId, refreshToken, models, shots, theme, onRefresh, onSwitchView, onToast }) => {
+const CanvasInner: React.FC<Props> = ({
+  projectId,
+  refreshToken,
+  models,
+  shots,
+  assets = [],
+  libraryItems = [],
+  theme,
+  launchIntent,
+  onClearLaunchIntent,
+  onRefresh,
+  onSwitchView,
+  onToast,
+}) => {
   const { screenToFlowPosition } = useReactFlow()
+  const [canvasMode, setCanvasMode] = useState<'pipeline' | 'free'>('pipeline')
+  const [freeBoards, setFreeBoards] = useState<FreeCanvasBoard[]>([{ id: 'main', name: '主画板 · 灵感编排', nodes: [], edges: [] }])
+  const [activeBoardId, setActiveBoardId] = useState('main')
+  const [freePickerOpen, setFreePickerOpen] = useState(false)
+  const [writebackShotId, setWritebackShotId] = useState<string>('')
   const [nodes, setNodes, onNodesChange] = useNodesState<any>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<any>([])
   const [groups, setGroups] = useState<CanvasGroup[]>([])
@@ -225,9 +247,55 @@ const CanvasInner: React.FC<Props> = ({ projectId, refreshToken, models, shots, 
     }
   }, [projectId, setNodes, setEdges, onToast])
 
+  const loadFreeBoards = useCallback(async () => {
+    try {
+      const state = await api.getFreeCanvas(projectId)
+      setFreeBoards(state.boards)
+      setActiveBoardId(state.active_board_id)
+      const active = state.boards.find((b) => b.id === state.active_board_id) || state.boards[0]
+      if (canvasMode === 'free' && active) {
+        setNodes(active.nodes || [])
+        setEdges(active.edges || [])
+      }
+    } catch {
+      // 忽略
+    }
+  }, [projectId, canvasMode, setNodes, setEdges])
+
+  const persistFreeBoard = useCallback(
+    async (nextNodes: any[], nextEdges: any[], nextBoardId = activeBoardId, baseBoards = freeBoards) => {
+      const updatedBoards = baseBoards.map((b) => (b.id === nextBoardId ? { ...b, nodes: nextNodes, edges: nextEdges } : b))
+      setFreeBoards(updatedBoards)
+      try {
+        await api.saveFreeCanvas(projectId, { active_board_id: nextBoardId, boards: updatedBoards })
+      } catch {
+        // 忽略保存异常
+      }
+    },
+    [projectId, activeBoardId, freeBoards],
+  )
+
   useEffect(() => {
-    loadGraph()
-  }, [loadGraph, refreshToken])
+    if (canvasMode === 'free') {
+      loadFreeBoards()
+    } else {
+      loadGraph()
+    }
+  }, [canvasMode, loadFreeBoards, loadGraph, refreshToken])
+
+  useEffect(() => {
+    if (!launchIntent) return
+    if (launchIntent === 'templates') {
+      setTemplatesOpen(true)
+    } else if (launchIntent === 'camera3d') {
+      setDirector3DTargetAssetId(null)
+      setDirector3DOpen(true)
+    } else if (launchIntent === 'grid4') {
+      setCanvasMode('pipeline')
+      handleCreateQuickNode('grid4')
+    }
+    onClearLaunchIntent?.()
+  }, [launchIntent])
 
   useEffect(() => {
     loadTemplates()
@@ -239,6 +307,10 @@ const CanvasInner: React.FC<Props> = ({ projectId, refreshToken, models, shots, 
   }, [projectId])
 
   const handleNodeDragStop = async (_: any, node: any) => {
+    if (canvasMode === 'free') {
+      await persistFreeBoard(nodes, edges)
+      return
+    }
     try {
       await api.saveCanvasPositions(projectId, { [node.id]: node.position })
     } catch {
@@ -248,6 +320,14 @@ const CanvasInner: React.FC<Props> = ({ projectId, refreshToken, models, shots, 
 
   const handleConnect = async (conn: Connection) => {
     if (!conn.source || !conn.target) return
+    if (canvasMode === 'free') {
+      const newEdge = { id: `fe-${Date.now().toString(36)}`, source: conn.source, target: conn.target, animated: true }
+      const nextEdges = [...edges, newEdge]
+      setEdges(nextEdges)
+      await persistFreeBoard(nodes, nextEdges)
+      onToast('已在自由画布建立连线')
+      return
+    }
     try {
       await api.createCanvasEdge(projectId, conn.source, conn.target)
       await onRefresh()
@@ -260,6 +340,13 @@ const CanvasInner: React.FC<Props> = ({ projectId, refreshToken, models, shots, 
 
   const handleEdgeClick = async (_: any, edge: any) => {
     if (!window.confirm('要断开这条连线吗？')) return
+    if (canvasMode === 'free') {
+      const nextEdges = edges.filter((e) => e.id !== edge.id)
+      setEdges(nextEdges)
+      await persistFreeBoard(nodes, nextEdges)
+      onToast('已断开连线')
+      return
+    }
     try {
       await api.deleteCanvasEdge(projectId, edge.id)
       await onRefresh()
@@ -284,9 +371,30 @@ const CanvasInner: React.FC<Props> = ({ projectId, refreshToken, models, shots, 
   }
 
   const handleCreateQuickNode = async (asset_type: string, x?: number, y?: number) => {
-    const posX = x ?? 520 + Math.round(Math.random() * 140)
-    const posY = y ?? 180 + Math.round(Math.random() * 140)
+    const posX = x ?? 280 + Math.round(Math.random() * 180)
+    const posY = y ?? 120 + Math.round(Math.random() * 140)
     setQuickMenu(null)
+    if (canvasMode === 'free' && asset_type !== 'camera3d' && asset_type !== 'grid4' && asset_type !== 'grid9') {
+      const labelMap: Record<string, string> = { text: '自由文本积木', image: '自由图片节点', video: '自由视频节点', shot: '自由分镜草稿' }
+      const newNode = {
+        id: `free-${Date.now().toString(36)}`,
+        type: 'studioNode',
+        position: { x: posX, y: posY },
+        data: {
+          kind: asset_type === 'shot' ? 'text' : asset_type,
+          title: labelMap[asset_type] || '自由节点',
+          badge: '自由节点',
+          subtitle: '独立试验节点，双击编辑或拖线组合',
+          prompt: '',
+          status: 'idle',
+        },
+      }
+      const nextNodes = [...nodes, newNode]
+      setNodes(nextNodes)
+      await persistFreeBoard(nextNodes, edges)
+      onToast('已在当前自由画板新建独立节点')
+      return
+    }
     if (asset_type === 'grid4' || asset_type === 'grid9') {
       setBusy(true)
       try {
@@ -538,9 +646,10 @@ const CanvasInner: React.FC<Props> = ({ projectId, refreshToken, models, shots, 
     (m) => m.capability === (useVideoModels ? 'video' : 'image') && m.provider_type !== 'musetalk_local',
   )
 
-  const dotColor = theme === 'daylight' ? 'rgba(24,24,27,0.16)' : theme === 'noir-gold' ? 'rgba(212,175,55,0.22)' : 'rgba(148,163,184,0.22)'
-  const minimapNodeColor = theme === 'noir-gold' ? '#d4af37' : theme === 'daylight' ? '#0284c7' : '#38bdf8'
-  const minimapMaskColor = theme === 'daylight' ? 'rgba(244,243,238,0.72)' : 'rgba(5,6,10,0.78)'
+  const isLightTheme = theme === 'paper' || theme === 'glacier'
+  const dotColor = isLightTheme ? 'rgba(15,23,42,0.14)' : theme === 'noir-gold' ? 'rgba(214,180,106,0.18)' : theme === 'jade' ? 'rgba(56,217,192,0.18)' : 'rgba(148,163,184,0.2)'
+  const minimapNodeColor = theme === 'noir-gold' ? '#d6b46a' : theme === 'jade' ? '#38d9c0' : theme === 'paper' ? '#9a6b42' : theme === 'glacier' ? '#2563eb' : '#7dd3fc'
+  const minimapMaskColor = isLightTheme ? 'rgba(241,245,249,0.72)' : 'rgba(7,9,12,0.76)'
 
   return (
     <div
@@ -592,14 +701,173 @@ const CanvasInner: React.FC<Props> = ({ projectId, refreshToken, models, shots, 
         <MiniMap nodeColor={() => minimapNodeColor} maskColor={minimapMaskColor} />
       </ReactFlow>
 
-      {/* 顶部轻量操作提示胶囊 */}
-      <div className="glass-panel pointer-events-none absolute left-5 top-4 z-10 hidden items-center gap-2 rounded-full border border-line px-3.5 py-1.5 text-[11px] text-gray-400 md:inline-flex">
-        <span>双击空白处新建节点</span>
-        <span>·</span>
-        <span>拖动圆点自由拉线</span>
-        <span>·</span>
-        <span>拖入本地图/视频直达画布</span>
+      {/* 顶部双模切换胶囊（剧本流水线 ⇄ 自由节点） + 多画板切换 */}
+      <div className="glass-panel absolute left-4 top-4 z-10 flex max-w-[calc(100%-32px)] flex-wrap items-center gap-2 rounded-2xl border border-line px-2 py-1.5 shadow-lg text-xs">
+        <div className="inline-flex items-center gap-0.5 rounded-full border border-line bg-white/[0.04] p-0.5">
+          <button
+            onClick={() => setCanvasMode('pipeline')}
+            className={`rounded-full px-3 py-1 transition ${canvasMode === 'pipeline' ? 'theme-pill-active' : 'theme-pill-idle'}`}
+          >
+            剧本流水线
+          </button>
+          <button
+            onClick={() => setCanvasMode('free')}
+            className={`rounded-full px-3 py-1 transition ${canvasMode === 'free' ? 'theme-pill-active' : 'theme-pill-idle'}`}
+          >
+            自由节点
+          </button>
+        </div>
+
+        {canvasMode === 'free' && (
+          <div className="flex flex-wrap items-center gap-1.5 border-l border-line pl-2">
+            {freeBoards.map((b) => (
+              <button
+                key={b.id}
+                onClick={() => {
+                  setActiveBoardId(b.id)
+                  setNodes(b.nodes || [])
+                  setEdges(b.edges || [])
+                  setSelectedNode(null)
+                }}
+                className={`rounded-lg px-2.5 py-1 transition ${
+                  activeBoardId === b.id ? 'theme-pill-active' : 'theme-pill-idle hover:bg-white/[0.06]'
+                }`}
+              >
+                {b.name}
+              </button>
+            ))}
+            <button
+              onClick={async () => {
+                const name = window.prompt('新建自由画板名称：', `试验板 ${freeBoards.length + 1}`)?.trim()
+                if (!name) return
+                const nb: FreeCanvasBoard = { id: `bd-${Date.now().toString(36)}`, name, nodes: [], edges: [] }
+                const nextBoards = [...freeBoards, nb]
+                setFreeBoards(nextBoards)
+                setActiveBoardId(nb.id)
+                setNodes([])
+                setEdges([])
+                await api.saveFreeCanvas(projectId, { active_board_id: nb.id, boards: nextBoards })
+                onToast(`已新建空白画板「${name}」`)
+              }}
+              className="rounded-lg border border-dashed border-lineLight px-2 py-1 text-gray-300 hover:text-white"
+              title="新建纯净空白自由画板"
+            >
+              + 新画板
+            </button>
+            <button
+              onClick={() => setFreePickerOpen((v) => !v)}
+              className="rounded-lg border border-line bg-white/[0.04] px-2.5 py-1 text-gray-200 hover:border-lineLight"
+            >
+              + 引入资产
+            </button>
+          </div>
+        )}
+
+        {canvasMode === 'pipeline' && (
+          <span className="hidden px-1 text-[11px] text-gray-400 md:inline">双击建节点 · 拖圆点连线 · 拖入本地文件直达</span>
+        )}
       </div>
+
+      {/* 自由节点模式：资产库/公共素材库快选引入浮窗 */}
+      {canvasMode === 'free' && freePickerOpen && (
+        <div className="glass-card absolute left-4 top-16 z-30 max-h-96 w-80 overflow-y-auto rounded-2xl p-3.5 shadow-2xl text-xs">
+          <div className="mb-2 flex items-center justify-between border-b border-line pb-2">
+            <span className="font-semibold text-white">引入到当前自由画板</span>
+            <button onClick={() => setFreePickerOpen(false)} className="text-gray-400 hover:text-white"><X className="h-3.5 w-3.5" /></button>
+          </div>
+          <div className="space-y-1.5">
+            {assets.filter((a) => a.asset_type !== 'script').slice(0, 12).map((a) => (
+              <button
+                key={`pa-${a.id}`}
+                onClick={async () => {
+                  const nn = {
+                    id: `free-${Date.now().toString(36)}`,
+                    type: 'studioNode',
+                    position: { x: 180 + Math.round(Math.random() * 180), y: 120 + Math.round(Math.random() * 140) },
+                    data: {
+                      kind: a.asset_type,
+                      entityId: a.id,
+                      title: a.name,
+                      badge: '项目资产',
+                      subtitle: a.description || a.prompt,
+                      prompt: a.prompt,
+                      imageUrl: a.image_url,
+                      mediaUrl: a.media_url,
+                      status: a.image_url || a.media_url ? 'done' : 'idle',
+                    },
+                  }
+                  const nextN = [...nodes, nn]
+                  setNodes(nextN)
+                  await persistFreeBoard(nextN, edges)
+                  onToast(`已将「${a.name}」引入自由画板`)
+                }}
+                className="flex w-full items-center gap-2 rounded-xl border border-line bg-white/[0.03] p-2 text-left hover:border-lineLight"
+              >
+                {a.image_url && <img src={a.image_url} className="h-7 w-7 rounded-md object-cover" />}
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium text-white">{a.name}</div>
+                  <div className="truncate text-[10px] text-gray-400">项目资产</div>
+                </div>
+                <Plus className="h-3.5 w-3.5 text-gray-400" />
+              </button>
+            ))}
+            {libraryItems.slice(0, 8).map((it) => (
+              <button
+                key={`lib-${it.id}`}
+                onClick={async () => {
+                  const nn = {
+                    id: `free-${Date.now().toString(36)}`,
+                    type: 'studioNode',
+                    position: { x: 220 + Math.round(Math.random() * 180), y: 140 + Math.round(Math.random() * 140) },
+                    data: {
+                      kind: it.asset_type,
+                      title: it.name,
+                      badge: '公共库',
+                      subtitle: it.description || it.prompt,
+                      prompt: it.prompt,
+                      imageUrl: it.image_url,
+                      mediaUrl: it.media_url,
+                      status: it.image_url || it.media_url ? 'done' : 'idle',
+                    },
+                  }
+                  const nextN = [...nodes, nn]
+                  setNodes(nextN)
+                  await persistFreeBoard(nextN, edges)
+                  onToast(`已将公共素材「${it.name}」引入自由画板`)
+                }}
+                className="flex w-full items-center gap-2 rounded-xl border border-line bg-white/[0.03] p-2 text-left hover:border-lineLight"
+              >
+                {it.image_url && <img src={it.image_url} className="h-7 w-7 rounded-md object-cover" />}
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium text-white">{it.name}</div>
+                  <div className="truncate text-[10px] text-gray-400">公共素材库</div>
+                </div>
+                <Plus className="h-3.5 w-3.5 text-gray-400" />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 自由画板空状态引导 */}
+      {canvasMode === 'free' && nodes.length === 0 && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
+          <div className="glass-card pointer-events-auto flex max-w-md flex-col items-center gap-3 rounded-3xl p-6 text-center shadow-2xl">
+            <div className="text-sm font-semibold text-white">纯净自由节点画板</div>
+            <p className="text-xs leading-relaxed text-gray-400">
+              此画板与剧本流水线相互独立。双击任意空白处建节点、拖入本地图片或视频，或直接从资产库与公共素材库引入元素。
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+              <button onClick={() => setFreePickerOpen(true)} className="btn-aurora rounded-full px-4 py-1.5 font-semibold">
+                + 引入资产 / 预置素材
+              </button>
+              <button onClick={() => handleCreateQuickNode('text')} className="rounded-full border border-line bg-white/[0.05] px-4 py-1.5 text-gray-200 hover:border-lineLight">
+                + 新建文本积木
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 双击画布弹出的极速新建菜单 */}
       {quickMenu && (
@@ -688,45 +956,45 @@ const CanvasInner: React.FC<Props> = ({ projectId, refreshToken, models, shots, 
         </div>
       )}
 
-      {/* 底部居中 LibTV 融合悬浮操作坞 */}
-      <div className="glass-panel absolute bottom-5 left-1/2 z-10 flex max-w-[96%] -translate-x-1/2 items-center gap-1.5 overflow-x-auto whitespace-nowrap rounded-full border border-lineLight px-3.5 py-2 shadow-[0_18px_48px_rgba(0,0,0,0.65)]">
+      {/* 底部居中极简悬浮操作坞（全主题高对比清晰可读） */}
+      <div className="glass-panel absolute bottom-5 left-1/2 z-10 flex max-w-[96%] -translate-x-1/2 items-center gap-1.5 overflow-x-auto whitespace-nowrap rounded-full border border-lineLight px-3.5 py-2 shadow-2xl">
         <button
           onClick={() => handleCreateQuickNode('text')}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/[0.06] px-2.5 py-1 text-xs text-gray-200 transition hover:bg-white/[0.12] hover:text-white"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line bg-white/[0.05] px-2.5 py-1 text-xs font-medium text-white transition hover:border-lineLight"
           title="新建文本提示词积木"
         >
-          <Plus className="h-3 w-3 text-teal-400" /> 文本
+          <Plus className="h-3 w-3" /> 文本
         </button>
         <button
           disabled={busy}
           onClick={() => handleCreateQuickNode('grid4')}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-teal-500/15 px-2.5 py-1 text-xs font-medium text-teal-200 transition hover:bg-teal-500/25 disabled:opacity-50"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line bg-white/[0.05] px-2.5 py-1 text-xs font-medium text-white transition hover:border-lineLight disabled:opacity-50"
           title="单次出图生成四宫格分镜，低成本先挑镜头再切图"
         >
-          <Grid2x2 className="h-3 w-3" /> 四宫格
+          <Grid2x2 className="h-3 w-3 text-teal-500" /> 四宫格
         </button>
         <button
           onClick={() => handleCreateQuickNode('camera3d')}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-fuchsia-500/15 px-2.5 py-1 text-xs font-medium text-fuchsia-200 transition hover:bg-fuchsia-500/25"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line bg-white/[0.05] px-2.5 py-1 text-xs font-medium text-white transition hover:border-lineLight"
           title="打开轻量级 3D 导演取景器，精准控制机位与双人站位"
         >
-          <Camera className="h-3 w-3" /> 3D机位
+          <Camera className="h-3 w-3 text-sky-500" /> 3D 机位
         </button>
-        <span className="h-3.5 w-px shrink-0 bg-white/15" />
+        <span className="h-3.5 w-px shrink-0 bg-lineLight" />
         <button
           onClick={handleGroupSelected}
           className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs text-gray-300 transition hover:bg-white/[0.08] hover:text-white"
           title="按住 Shift 选中多个节点后点击打组"
         >
-          <Box className="h-3 w-3 text-sky-400" /> 打组
+          <Box className="h-3 w-3" /> 打组
         </button>
         <button
           onClick={() => setTemplatesOpen((v) => !v)}
           className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs transition ${
-            templatesOpen ? 'bg-sky-500/20 text-white' : 'text-gray-300 hover:bg-white/[0.08] hover:text-white'
+            templatesOpen ? 'theme-pill-active' : 'text-gray-300 hover:bg-white/[0.08] hover:text-white'
           }`}
         >
-          <FolderKanban className="h-3 w-3 text-amber-400" /> 模板库
+          <FolderKanban className="h-3 w-3" /> 模板库
         </button>
         <button
           onClick={handleResetLayout}
@@ -735,7 +1003,7 @@ const CanvasInner: React.FC<Props> = ({ projectId, refreshToken, models, shots, 
           <LayoutGrid className="h-3 w-3" /> 整理
         </button>
         <button
-          onClick={loadGraph}
+          onClick={() => (canvasMode === 'free' ? loadFreeBoards() : loadGraph())}
           className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs text-gray-300 transition hover:bg-white/[0.08] hover:text-white"
           title="刷新画布"
         >
@@ -966,6 +1234,71 @@ const CanvasInner: React.FC<Props> = ({ projectId, refreshToken, models, shots, 
                       title="沿连线自动依次运行本节点及所有下游节点"
                     >
                       <Play className="h-3 w-3 fill-current" /> 向下游连跑
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {(selectedNode.data.imageUrl || selectedNode.data.mediaUrl) && shots.length > 0 && (
+                <div className="mt-3 space-y-2 border-t border-line pt-3 text-xs">
+                  <div className="text-[11px] font-medium text-gray-400">回写本节点成果到分镜</div>
+                  <select
+                    value={writebackShotId || String(shots[0]?.id || '')}
+                    onChange={(e) => setWritebackShotId(e.target.value)}
+                    className="w-full rounded-xl border border-line bg-[#0b0e16] px-2.5 py-1.5 text-xs text-white outline-none"
+                  >
+                    {shots.map((s) => (
+                      <option key={s.id} value={String(s.id)}>{s.title}</option>
+                    ))}
+                  </select>
+                  <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                    <button
+                      disabled={!selectedNode.data.imageUrl}
+                      onClick={async () => {
+                        const tid = Number(writebackShotId || shots[0]?.id)
+                        try {
+                          await api.writebackCanvasToShot(projectId, { source_node_id: selectedNode.id, target_shot_id: tid, slot: 'image' })
+                          await onRefresh()
+                          onToast('已回写为目标分镜首帧图')
+                        } catch (err: any) {
+                          onToast(err.message || '回写失败', true)
+                        }
+                      }}
+                      className="rounded-lg border border-line bg-white/[0.04] py-1 text-gray-200 hover:border-lineLight disabled:opacity-40"
+                    >
+                      首帧
+                    </button>
+                    <button
+                      disabled={!selectedNode.data.imageUrl}
+                      onClick={async () => {
+                        const tid = Number(writebackShotId || shots[0]?.id)
+                        try {
+                          await api.writebackCanvasToShot(projectId, { source_node_id: selectedNode.id, target_shot_id: tid, slot: 'tail' })
+                          await onRefresh()
+                          onToast('已回写为目标分镜尾帧图')
+                        } catch (err: any) {
+                          onToast(err.message || '回写失败', true)
+                        }
+                      }}
+                      className="rounded-lg border border-line bg-white/[0.04] py-1 text-gray-200 hover:border-lineLight disabled:opacity-40"
+                    >
+                      尾帧
+                    </button>
+                    <button
+                      disabled={!selectedNode.data.mediaUrl}
+                      onClick={async () => {
+                        const tid = Number(writebackShotId || shots[0]?.id)
+                        try {
+                          await api.writebackCanvasToShot(projectId, { source_node_id: selectedNode.id, target_shot_id: tid, slot: 'video' })
+                          await onRefresh()
+                          onToast('已回写为目标分镜动态视频')
+                        } catch (err: any) {
+                          onToast(err.message || '回写失败', true)
+                        }
+                      }}
+                      className="rounded-lg border border-line bg-white/[0.04] py-1 text-gray-200 hover:border-lineLight disabled:opacity-40"
+                    >
+                      视频
                     </button>
                   </div>
                 </div>

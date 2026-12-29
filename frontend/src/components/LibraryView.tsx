@@ -213,8 +213,27 @@ export const LibraryView: React.FC<Props> = ({
                 </button>
               </div>
               <button
+                onClick={async () => {
+                  try {
+                    const res = await api.seedStarterPack()
+                    await onRefreshLibrary()
+                    await onRefreshProject()
+                    onToast(
+                      res.added_library || res.added_templates
+                        ? `已补充开源预置素材 +${res.added_library} 项、工作流模板 +${res.added_templates} 套`
+                        : '开源预置素材与模板已全部就绪',
+                    )
+                  } catch (err: any) {
+                    onToast(err.message || '补充预置包失败', true)
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-gray-200 transition hover:border-lineLight hover:text-white"
+              >
+                <Download className="h-3.5 w-3.5" /> 补充开源预置素材
+              </button>
+              <button
                 onClick={() => setCreateOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-white hover:text-black"
+                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-white transition hover:border-lineLight"
               >
                 <Plus className="h-3.5 w-3.5" /> 新建档案
               </button>

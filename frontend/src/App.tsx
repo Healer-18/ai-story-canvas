@@ -5,52 +5,101 @@ import {
   Bookmark,
   CheckCircle2,
   Clapperboard,
+  Code2,
   Cpu,
-  Download,
   FolderOpen,
   GitBranch,
+  Home,
   LayoutGrid,
   Palette,
   PanelRightClose,
   PanelRightOpen,
   Pencil,
   Plus,
+  Search,
   Trash2,
   Wand2,
+  X,
 } from 'lucide-react'
 import { api } from './api'
 import { AssetsView } from './components/AssetsView'
 import { BusyBar } from './components/BusyBar'
 import { CanvasView } from './components/CanvasView'
 import { EditorView } from './components/EditorView'
+import { ExtensionsView } from './components/ExtensionsView'
+import { HomeView } from './components/HomeView'
 import { LibraryView } from './components/LibraryView'
 import { ModelManagerModal } from './components/ModelManagerModal'
 import { RightAgentPanel } from './components/RightAgentPanel'
 import { StoryboardView } from './components/StoryboardView'
 import { StudioView } from './components/StudioView'
 import { UpdateModal } from './components/UpdateModal'
-import type { ActiveView, AppTheme, LibraryItem, ModelConfig, ModelPreset, Project, ProjectDetail, UpdateCheckInfo } from './types'
+import type {
+  ActiveView,
+  AppTheme,
+  CanvasLaunchIntent,
+  LibraryItem,
+  ModelConfig,
+  ModelPreset,
+  Project,
+  ProjectDetail,
+  UpdateCheckInfo,
+} from './types'
 
-const BrandLogoXM: React.FC<{ className?: string }> = ({ className = 'h-9 w-9' }) => (
-  <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" className={className}>
-    <defs>
-      <linearGradient id="xm5-app-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-        <stop stopColor="#111827" />
-        <stop offset="1" stopColor="#090D16" />
-      </linearGradient>
-      <linearGradient id="xm5-app-g" x1="10" y1="16" x2="54" y2="48" gradientUnits="userSpaceOnUse">
-        <stop stopColor="#5EEAD4" />
-        <stop offset="0.48" stopColor="#38BDF8" />
-        <stop offset="1" stopColor="#818CF8" />
-      </linearGradient>
-    </defs>
-    <rect width="64" height="64" rx="16" fill="url(#xm5-app-bg)" />
-    <rect x="1.5" y="1.5" width="61" height="61" rx="14.5" stroke="url(#xm5-app-g)" strokeOpacity="0.65" strokeWidth="1.8" />
-    <path d="M13 43L23.5 21L32 36L40.5 21L51 43" stroke="url(#xm5-app-g)" strokeWidth="5.2" strokeLinecap="round" strokeLinejoin="round" />
-    <path d="M13 21L23.5 43" stroke="#FFFFFF" strokeOpacity="0.92" strokeWidth="4.4" strokeLinecap="round" />
-    <path d="M49 12L50.5 16L54.5 17.5L50.5 19L49 23L47.5 19L43.5 17.5L47.5 16L49 12Z" fill="#FDE68A" />
-  </svg>
-)
+const THEMES: { id: AppTheme; label: string; dot: string }[] = [
+  { id: 'obsidian', label: '曜石', dot: 'bg-[#1b1e24] ring-1 ring-white/40' },
+  { id: 'noir-gold', label: '黑金', dot: 'bg-[#d6b46a]' },
+  { id: 'jade', label: '青玉', dot: 'bg-[#38d9c0]' },
+  { id: 'paper', label: '宣纸', dot: 'bg-[#f6f4ef] ring-1 ring-black/25' },
+  { id: 'glacier', label: '冰川', dot: 'bg-[#2563eb]' },
+]
+
+const VIEW_LABELS: Record<ActiveView, string> = {
+  home: '创作首页',
+  assets: '资产与声音',
+  library: '公共素材库',
+  canvas: '双模画布',
+  storyboard: '分镜与运镜',
+  studio: '自由生成台',
+  editor: '剪辑成片',
+  extensions: '扩展与更新',
+}
+
+const BrandLogoXM: React.FC<{ className?: string; theme: AppTheme }> = ({ className = 'h-9 w-9', theme }) => {
+  const palette: Record<AppTheme, [string, string, string, string, string]> = {
+    obsidian: ['#181b22', '#0d0f12', '#e2e8f0', '#7dd3fc', '#7dd3fc'],
+    'noir-gold': ['#211c14', '#0f0d0a', '#f2dfb3', '#c29a48', '#fde68a'],
+    jade: ['#112a2e', '#061012', '#99f6e4', '#2dd4bf', '#ccfbf1'],
+    paper: ['#231f1b', '#12100e', '#f3dec5', '#c89b6e', '#fde68a'],
+    glacier: ['#1e3a8a', '#0f172a', '#dbeafe', '#60a5fa', '#93c5fd'],
+  }
+  const [bg1, bg2, g1, g2, star] = palette[theme]
+  return (
+    <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" className={className}>
+      <defs>
+        <linearGradient id="xm5-app-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+          <stop stopColor={bg1} />
+          <stop offset="1" stopColor={bg2} />
+        </linearGradient>
+        <linearGradient id="xm5-app-g" x1="10" y1="16" x2="54" y2="48" gradientUnits="userSpaceOnUse">
+          <stop stopColor={g1} />
+          <stop offset="1" stopColor={g2} />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" rx="16" fill="url(#xm5-app-bg)" />
+      <rect x="1.5" y="1.5" width="61" height="61" rx="14.5" stroke="url(#xm5-app-g)" strokeOpacity="0.62" strokeWidth="1.6" />
+      <path d="M13 43L23.5 21L32 36L40.5 21L51 43" stroke="url(#xm5-app-g)" strokeWidth="5.2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M13 21L23.5 43" stroke="#FFFFFF" strokeOpacity="0.92" strokeWidth="4.4" strokeLinecap="round" />
+      <path d="M49 12L50.5 16L54.5 17.5L50.5 19L49 23L47.5 19L43.5 17.5L47.5 16L49 12Z" fill={star} />
+    </svg>
+  )
+}
+
+function normalizeTheme(raw: string | null): AppTheme {
+  if (raw === 'obsidian' || raw === 'noir-gold' || raw === 'jade' || raw === 'paper' || raw === 'glacier') return raw
+  if (raw === 'daylight') return 'paper'
+  return 'obsidian'
+}
 
 export function App() {
   const [projects, setProjects] = useState<Project[]>([])
@@ -59,21 +108,28 @@ export function App() {
   const [models, setModels] = useState<ModelConfig[]>([])
   const [presets, setPresets] = useState<ModelPreset[]>([])
   const [libraryItems, setLibraryItems] = useState<LibraryItem[]>([])
-  const [view, setView] = useState<ActiveView>('assets')
+  const [view, setView] = useState<ActiveView>('home')
+  const [canvasIntent, setCanvasIntent] = useState<CanvasLaunchIntent>(null)
   const [modelsOpen, setModelsOpen] = useState(false)
   const [updateOpen, setUpdateOpen] = useState(false)
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckInfo | null>(null)
   const [hideUpdateBanner, setHideUpdateBanner] = useState(false)
+  const [cmdOpen, setCmdOpen] = useState(false)
+  const [cmdQuery, setCmdQuery] = useState('')
   const [refreshToken, setRefreshToken] = useState(0)
   const [toast, setToast] = useState<{ text: string; isErr?: boolean } | null>(null)
-  const [rightOpen, setRightOpen] = useState(true)
-  const [hideTip, setHideTip] = useState(false)
-  const [theme, setTheme] = useState<AppTheme>(() => {
-    const saved = localStorage.getItem('xingmu_theme')
-    if (saved === 'aurora' || saved === 'noir-gold' || saved === 'daylight') return saved
-    return 'aurora'
-  })
+  const [rightOpen, setRightOpen] = useState(false)
+  const [theme, setTheme] = useState<AppTheme>(() => normalizeTheme(localStorage.getItem('xingmu_theme')))
   const toastTimerRef = useRef<number | null>(null)
+
+  const showToast = useCallback((text: string, isErr = false) => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
+    setToast({ text, isErr })
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null)
+      toastTimerRef.current = null
+    }, 3400)
+  }, [])
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
@@ -81,15 +137,41 @@ export function App() {
   }, [theme])
 
   useEffect(() => {
-    // 启动 2 秒后静默检查一次官方新版本，离线不打扰
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setCmdOpen((v) => !v)
+        setCmdQuery('')
+      } else if (e.key === 'Escape') {
+        setCmdOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  useEffect(() => {
+    // 启动 2 秒后静默检查新版本；若用户开启自动更新偏好，则后台自动拉取覆盖并重启
     const timer = window.setTimeout(() => {
       api
         .checkUpdate(false)
-        .then((res) => setUpdateInfo(res))
+        .then(async (res) => {
+          setUpdateInfo(res)
+          if (res.has_update && res.auto_update && res.download_url) {
+            showToast(`检测到新版 v${res.latest_version}，正在自动备份资料并无损升级...`)
+            try {
+              const applied = await api.applyUpdate(res.download_url)
+              showToast(`已自动升级至 v${applied.new_version}，正在平滑重启...`)
+              window.setTimeout(() => window.location.replace(`/?v=${Date.now()}`), 4500)
+            } catch {
+              // 静默回退到横幅提示
+            }
+          }
+        })
         .catch(() => {})
     }, 2000)
     return () => window.clearTimeout(timer)
-  }, [])
+  }, [showToast])
 
   useEffect(() => {
     const start = () => {
@@ -98,15 +180,6 @@ export function App() {
     }
     window.addEventListener('start-script', start)
     return () => window.removeEventListener('start-script', start)
-  }, [])
-
-  const showToast = useCallback((text: string, isErr = false) => {
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
-    setToast({ text, isErr })
-    toastTimerRef.current = window.setTimeout(() => {
-      setToast(null)
-      toastTimerRef.current = null
-    }, 3600)
   }, [])
 
   useEffect(() => {
@@ -155,15 +228,20 @@ export function App() {
     await loadProjects()
   }, [activeProjectId, loadDetail, loadProjects])
 
+  const handleOpenView = useCallback((nextView: ActiveView, intent: CanvasLaunchIntent = null) => {
+    setView(nextView)
+    setCanvasIntent(nextView === 'canvas' ? intent : null)
+  }, [])
+
   const handleNewProject = async () => {
-    const name = window.prompt('请输入新画布项目名称：', `新短剧画布 ${projects.length + 1}`)
+    const name = window.prompt('请输入新短剧项目名称：', `新短剧项目 ${projects.length + 1}`)
     if (!name?.trim()) return
     try {
       const p = await api.createProject({ name: name.trim(), aspect_ratio: '9:16' })
       await loadProjects()
       setActiveProjectId(p.id)
       setView('assets')
-      showToast(`已创建新画布「${p.name}」`)
+      showToast(`已创建新项目「${p.name}」`)
     } catch (err: any) {
       showToast(err.message || '创建项目失败', true)
     }
@@ -184,16 +262,18 @@ export function App() {
     }
   }
 
-  const handleDeleteProject = async () => {
-    if (!project) return
+  const handleDeleteProject = async (targetId?: number) => {
+    const pid = targetId ?? project?.id
+    const targetObj = projects.find((x) => x.id === pid)
+    if (!pid || !targetObj) return
     if (projects.length <= 1) return showToast('至少需要保留一个项目，请先新建一个再删除', true)
-    if (!window.confirm(`确定删除项目「${project.name}」吗？里面的资产、分镜和成片文件都会一并清理且无法恢复。`)) return
+    if (!window.confirm(`确定删除项目「${targetObj.name}」吗？里面的资产、分镜和成片文件都会一并清理且无法恢复。`)) return
     try {
-      await api.deleteProject(project.id)
+      await api.deleteProject(pid)
       const list = await api.listProjects()
       setProjects(list)
       setActiveProjectId(list[0]?.id ?? null)
-      showToast(`已删除项目「${project.name}」`)
+      showToast(`已删除项目「${targetObj.name}」`)
     } catch (err: any) {
       showToast(err.message || '删除项目失败', true)
     }
@@ -213,199 +293,166 @@ export function App() {
   const isDemoAll = models.filter((m) => m.is_default && m.capability !== 'tts').every((m) => m.provider_type === 'demo')
   const assetCount = detail?.assets.filter((a) => a.asset_type !== 'script').length ?? 0
   const shotCount = detail?.shots.length ?? 0
-  const exportCount = detail?.exports.length ?? 0
 
-  const navItems = [
-    { id: 'assets' as const, label: '资产库', count: assetCount, icon: LayoutGrid },
-    { id: 'library' as const, label: '素材库', count: libraryItems.length || null, icon: Bookmark },
-    { id: 'canvas' as const, label: '画布', count: null, icon: GitBranch },
-    { id: 'storyboard' as const, label: '分镜', count: shotCount, icon: FolderOpen },
-    { id: 'studio' as const, label: '生成台', count: null, icon: Wand2 },
-    { id: 'editor' as const, label: '剪辑', count: exportCount || null, icon: Clapperboard },
+  const navItems: { id: ActiveView; label: string; count?: number | null; icon: React.ComponentType<{ className?: string }> }[] = [
+    { id: 'home', label: '首页', icon: Home },
+    { id: 'canvas', label: '画布', icon: GitBranch },
+    { id: 'assets', label: '资产', count: assetCount, icon: LayoutGrid },
+    { id: 'library', label: '素材', count: libraryItems.length || null, icon: Bookmark },
+    { id: 'storyboard', label: '分镜', count: shotCount, icon: FolderOpen },
+    { id: 'studio', label: '生成', icon: Wand2 },
+    { id: 'editor', label: '剪辑', icon: Clapperboard },
+    { id: 'extensions', label: '扩展', icon: Code2 },
   ]
 
+  const cmdItems = [
+    ...navItems.map((n) => ({ label: `前往 · ${VIEW_LABELS[n.id]}`, action: () => handleOpenView(n.id) })),
+    ...THEMES.map((t) => ({ label: `切换配色 · ${t.label}`, action: () => setTheme(t.id) })),
+    { label: '新建短剧项目', action: () => handleNewProject() },
+    { label: '打开模型配置', action: () => setModelsOpen(true) },
+    { label: '打开更新中心', action: () => setUpdateOpen(true) },
+  ].filter((c) => !cmdQuery.trim() || c.label.toLowerCase().includes(cmdQuery.trim().toLowerCase()))
+
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-canvas text-gray-100">
-      {/* 左侧极简专业导航轨 */}
-      <aside className="glass-panel z-30 flex w-[76px] shrink-0 flex-col items-center justify-between border-r border-line py-4">
-        <div className="flex flex-col items-center gap-5">
-          {/* 方案 5 · 徽章 XM 专属标志 */}
+    <div className="flex h-screen w-screen overflow-hidden bg-canvas">
+      {/* 纤细左侧图标导航轨（68px，底部仅保留唯一「更新」入口） */}
+      <aside
+        className="z-30 flex w-[68px] shrink-0 flex-col items-center justify-between border-r border-line py-4"
+        style={{ background: 'var(--xm-rail)' }}
+      >
+        <div className="flex flex-col items-center gap-4">
           <button
-            onClick={() => setView('assets')}
-            title="星幕工坊 · AI 短剧创作工作台"
-            className="group relative flex flex-col items-center gap-1.5 transition hover:scale-[1.03]"
+            onClick={() => handleOpenView('home')}
+            title="返回创作首页"
+            className="flex flex-col items-center gap-1 transition hover:scale-[1.03]"
           >
-            <BrandLogoXM className="h-10 w-10 rounded-xl shadow-[0_8px_22px_-8px_rgba(56,189,248,0.45)]" />
-            <span className="text-[10px] font-semibold tracking-widest text-gray-200">
-              星幕工坊
-            </span>
+            <BrandLogoXM theme={theme} className="h-9 w-9 rounded-xl shadow-md" />
           </button>
 
-          <div className="h-px w-8 bg-line" />
-
-          {/* 核心工作区竖向图标导航（克制缎面高亮） */}
-          <nav className="flex flex-col items-center gap-1.5">
+          <nav className="flex flex-col items-center gap-1">
             {navItems.map((item) => {
               const Icon = item.icon
               const active = view === item.id
               return (
                 <button
                   key={item.id}
-                  onClick={() => setView(item.id)}
-                  className={`group relative flex w-14 flex-col items-center gap-1 rounded-xl py-2 transition-all ${
-                    active
-                      ? 'bg-white/[0.08] text-white ring-1 ring-lineLight'
-                      : 'text-gray-400 hover:bg-white/[0.04] hover:text-gray-100'
+                  onClick={() => handleOpenView(item.id)}
+                  title={VIEW_LABELS[item.id]}
+                  className={`relative flex w-12 flex-col items-center gap-0.5 rounded-xl py-1.5 transition ${
+                    active ? 'theme-pill-active' : 'theme-pill-idle hover:bg-white/[0.06]'
                   }`}
                 >
-                  {active && (
-                    <span className="absolute -left-[10px] top-1/2 h-5 w-[2px] -translate-y-1/2 rounded-r-full bg-sky-400" />
-                  )}
                   <div className="relative">
-                    <Icon className={`h-[18px] w-[18px] transition ${active ? 'text-white' : 'group-hover:text-white'}`} />
+                    <Icon className="h-[17px] w-[17px]" />
                     {item.count != null && item.count > 0 && (
                       <span
-                        className={`absolute -right-2.5 -top-1.5 rounded-full px-1 text-[9px] font-semibold tabular-nums leading-4 ${
-                          active ? 'bg-white text-black' : 'bg-white/15 text-gray-200'
+                        className={`absolute -right-2 -top-1 rounded-full px-1 text-[9px] font-semibold leading-3.5 tabular-nums ${
+                          active ? 'bg-black/20 text-current' : 'bg-white/15 text-gray-300'
                         }`}
                       >
                         {item.count}
                       </span>
                     )}
                   </div>
-                  <span className={`text-[10px] tracking-wide ${active ? 'font-medium text-white' : 'text-gray-500 group-hover:text-gray-300'}`}>
-                    {item.label}
-                  </span>
+                  <span className="text-[10px] tracking-wide">{item.label}</span>
                 </button>
               )
             })}
           </nav>
         </div>
 
-        {/* 底部工具按钮（模型配置 & 版本更新 & 安装包下载） */}
-        <div className="flex flex-col items-center gap-2">
-          <button
-            onClick={() => setModelsOpen(true)}
-            title="多模型调度中心"
-            className="relative flex h-11 w-11 items-center justify-center rounded-2xl border border-sky-400/30 bg-sky-500/10 text-sky-300 transition hover:bg-sky-500/20 hover:text-white"
-          >
-            <Cpu className="h-[18px] w-[18px]" />
-            <span
-              className={`absolute right-2 top-2 h-2 w-2 rounded-full ring-2 ring-[#0b0d14] ${
-                isDemoAll ? 'bg-amber-400' : 'bg-emerald-400'
-              }`}
-            />
-          </button>
-          <button
-            onClick={() => setUpdateOpen(true)}
-            title={updateInfo?.has_update ? `发现新版本 v${updateInfo.latest_version}（点击无损覆盖更新）` : `检查软件更新（当前 v${updateInfo?.current_version || '2.3.0'}）`}
-            className={`relative flex h-10 w-10 items-center justify-center rounded-2xl border transition ${
-              updateInfo?.has_update
-                ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
-                : 'border-line bg-white/[0.03] text-gray-400 hover:border-lineLight hover:bg-white/[0.08] hover:text-white'
-            }`}
-          >
-            <ArrowUpCircle className="h-4 w-4" />
-            {updateInfo?.has_update && (
-              <span className="absolute right-1.5 top-1.5 flex h-2.5 w-2.5">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0b0d14]" />
-              </span>
-            )}
-          </button>
-          <a
-            href="/api/download/source"
-            download
-            title="下载星幕工坊开箱包 (.zip)"
-            className="flex h-10 w-10 items-center justify-center rounded-2xl border border-line bg-white/[0.03] text-gray-400 transition hover:border-lineLight hover:bg-white/[0.08] hover:text-white"
-          >
-            <Download className="h-4 w-4" />
-          </a>
-        </div>
+        {/* 全站唯一「更新」快捷入口（顶栏不再重复） */}
+        <button
+          onClick={() => setUpdateOpen(true)}
+          title={
+            updateInfo?.has_update
+              ? `发现新版本 v${updateInfo.latest_version}（点击无损覆盖更新）`
+              : `软件更新中心（当前 v${updateInfo?.current_version || '3.0.0'}）`
+          }
+          className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-white/[0.04] text-gray-300 transition hover:border-lineLight hover:text-white"
+        >
+          <ArrowUpCircle className={`h-[18px] w-[18px] ${updateInfo?.has_update ? 'text-emerald-400' : ''}`} />
+          <span
+            className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full ring-2"
+            style={{
+              backgroundColor: updateInfo?.has_update ? '#34d399' : '#6ee7b7',
+              ['--tw-ring-color' as any]: 'var(--xm-rail)',
+            }}
+          />
+        </button>
       </aside>
 
-      {/* 右侧主区域（极简通透顶栏 + 工作台主体 + 右侧 AI 助手） */}
+      {/* 右侧主区域 */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* 极简通透顶栏 */}
-        <header className="glass-panel z-20 flex h-[60px] shrink-0 items-center justify-between gap-4 border-b border-line px-7">
-          {/* 左侧：项目切换与画风状态 */}
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex items-center gap-1 rounded-xl border border-line bg-white/[0.03] p-1">
-              <select
-                value={activeProjectId ?? ''}
-                onChange={(e) => setActiveProjectId(Number(e.target.value))}
-                className="max-w-[210px] rounded-lg bg-transparent px-2.5 py-1 text-xs font-semibold text-white outline-none hover:bg-white/[0.04]"
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-              <button
-                onClick={handleNewProject}
-                className="rounded-lg p-1.5 text-gray-400 transition hover:bg-white/[0.08] hover:text-white"
-                title="新建画布项目"
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </button>
-              <button
-                onClick={handleRenameProject}
-                className="rounded-lg p-1.5 text-gray-400 transition hover:bg-white/[0.08] hover:text-white"
-                title="项目改名"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-              </button>
-              <button
-                onClick={handleDeleteProject}
-                className="rounded-lg p-1.5 text-gray-400 transition hover:bg-red-500/15 hover:text-red-400"
-                title="删除项目"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
+        {/* 极简去重顶栏（右侧仅保留：5 色切换 / 唯一模型按钮 / AI 导演） */}
+        <header className="glass-panel z-20 flex h-[56px] shrink-0 items-center justify-between gap-3 border-b border-line px-5">
+          <div className="flex min-w-0 items-center gap-2.5 text-xs">
+            <span className="font-semibold tracking-tight text-white">星幕工坊</span>
+            <span className="text-gray-500">/</span>
+            <span className="font-medium text-gray-300 whitespace-nowrap">{VIEW_LABELS[view]}</span>
 
-            {project && (
-              <div className="hidden items-center gap-2 md:flex">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white/[0.03] px-3 py-1 text-xs text-gray-300">
-                  <Palette className="h-3 w-3 text-teal-400" />
-                  <span className="max-w-[140px] truncate">{project.selected_style || '待锁定画风'}</span>
+            {project && view !== 'home' && view !== 'extensions' && (
+              <div className="ml-2 hidden items-center gap-1 rounded-full border border-line bg-white/[0.03] px-1 py-0.5 lg:flex">
+                <select
+                  value={activeProjectId ?? ''}
+                  onChange={(e) => setActiveProjectId(Number(e.target.value))}
+                  className="max-w-[160px] rounded-full bg-transparent px-2 py-0.5 text-xs font-medium text-white outline-none"
+                >
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <button onClick={handleNewProject} className="rounded-full p-1 text-gray-400 hover:text-white" title="新建项目">
+                  <Plus className="h-3 w-3" />
+                </button>
+                <button onClick={handleRenameProject} className="rounded-full p-1 text-gray-400 hover:text-white" title="重命名">
+                  <Pencil className="h-3 w-3" />
+                </button>
+                <button onClick={() => handleDeleteProject()} className="rounded-full p-1 text-gray-400 hover:text-red-400" title="删除项目">
+                  <Trash2 className="h-3 w-3" />
+                </button>
+                <span className="mx-0.5 h-3 w-px bg-white/15" />
+                <span className="inline-flex items-center gap-1 px-1.5 text-gray-400">
+                  <Palette className="h-3 w-3" />
+                  <span className="max-w-[96px] truncate">{project.selected_style || '待定画风'}</span>
                 </span>
                 <select
                   value={project.aspect_ratio}
                   onChange={(e) => handleAspectChange(e.target.value)}
-                  className="rounded-full border border-line bg-white/[0.03] px-3 py-1 text-xs text-gray-200 outline-none transition hover:border-lineLight"
-                  title="默认画面比例"
+                  className="rounded-full bg-transparent px-1.5 py-0.5 text-xs text-gray-300 outline-none"
+                  title="默认比例"
                 >
-                  <option value="9:16">竖屏 9:16</option>
-                  <option value="16:9">横屏 16:9</option>
-                  <option value="1:1">方形 1:1</option>
-                  <option value="3:4">海报 3:4</option>
+                  <option value="9:16">9:16</option>
+                  <option value="16:9">16:9</option>
+                  <option value="1:1">1:1</option>
+                  <option value="3:4">3:4</option>
                 </select>
               </div>
             )}
+
+            <button
+              onClick={() => {
+                setCmdOpen(true)
+                setCmdQuery('')
+              }}
+              className="hidden items-center gap-1 rounded-md border border-line bg-white/[0.03] px-2 py-0.5 font-mono text-[11px] text-gray-400 transition hover:border-lineLight hover:text-white xl:inline-flex"
+              title="打开快捷命令面板"
+            >
+              <Search className="h-3 w-3" /> Ctrl+K
+            </button>
           </div>
 
-          {/* 右侧：右上角一键换肤（极光 / 黑金 / 白昼）+ 模型调度 + AI 助手开关 */}
           <div className="flex shrink-0 items-center gap-2 text-xs">
-            <div
-              className="hidden items-center gap-0.5 rounded-full border border-line bg-white/[0.04] p-0.5 sm:inline-flex"
-              title="一键换肤：极光星幕 / 黑金片场 / 极简画廊"
-            >
-              {(
-                [
-                  { id: 'aurora', label: '极光', dot: 'bg-gradient-to-tr from-teal-400 via-sky-400 to-violet-400' },
-                  { id: 'noir-gold', label: '黑金', dot: 'bg-gradient-to-tr from-amber-300 to-yellow-600' },
-                  { id: 'daylight', label: '白昼', dot: 'bg-[#f4f3ee] ring-1 ring-gray-400' },
-                ] as const
-              ).map((t) => (
+            {/* 5 组高定配色切换胶囊 */}
+            <div className="hidden items-center gap-0.5 rounded-full border border-line bg-white/[0.04] p-0.5 sm:inline-flex">
+              {THEMES.map((t) => (
                 <button
                   key={t.id}
                   onClick={() => setTheme(t.id)}
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] transition ${
-                    theme === t.id
-                      ? 'bg-white/[0.12] font-semibold text-white ring-1 ring-lineLight'
-                      : 'text-gray-400 hover:text-white'
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] whitespace-nowrap transition ${
+                    theme === t.id ? 'theme-pill-active' : 'theme-pill-idle'
                   }`}
                 >
                   <span className={`h-2.5 w-2.5 rounded-full ${t.dot}`} />
@@ -413,120 +460,79 @@ export function App() {
                 </button>
               ))}
             </div>
-            <button
-              onClick={() => setUpdateOpen(true)}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-medium transition ${
-                updateInfo?.has_update
-                  ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
-                  : 'border-line bg-white/[0.04] text-gray-200 hover:border-lineLight hover:bg-white/[0.09] hover:text-white'
-              }`}
-              title="检测官方新版本并支持一键纯覆盖无损升级"
-            >
-              <ArrowUpCircle className={`h-3.5 w-3.5 ${updateInfo?.has_update ? 'text-emerald-400' : 'text-gray-400'}`} />
-              {updateInfo?.has_update ? (
-                <>
-                  <span className="h-1.5 w-1.5 animate-ping rounded-full bg-emerald-400" />
-                  <span>发现 v{updateInfo.latest_version}</span>
-                </>
-              ) : (
-                <span className="tabular-nums">v{updateInfo?.current_version || '2.3.0'} · 更新</span>
-              )}
-            </button>
+
+            {/* 唯一模型配置入口 */}
             <button
               onClick={() => setModelsOpen(true)}
-              className="inline-flex items-center gap-2 rounded-full border border-line bg-white/[0.04] px-3.5 py-1.5 font-medium text-gray-100 transition hover:border-lineLight hover:bg-white/[0.09]"
+              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white/[0.04] px-3 py-1.5 font-medium text-white transition hover:border-lineLight"
             >
-              <Cpu className="h-3.5 w-3.5 text-gray-300" />
-              <span>模型配置</span>
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
-                  isDemoAll ? 'bg-amber-400/15 text-amber-200' : 'bg-emerald-400/15 text-emerald-200'
-                }`}
-              >
-                <span className={`h-1.5 w-1.5 rounded-full ${isDemoAll ? 'bg-amber-300' : 'bg-emerald-400'}`} />
-                {isDemoAll ? '演示' : '真实'}
-              </span>
+              <span className={`h-1.5 w-1.5 rounded-full ${isDemoAll ? 'bg-amber-400' : 'bg-emerald-400'}`} />
+              <Cpu className="h-3.5 w-3.5 text-gray-400" />
+              <span>模型</span>
             </button>
+
+            {/* AI 导演（默认收起，把空间留给创作） */}
             <button
               onClick={() => setRightOpen((o) => !o)}
               className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 transition ${
-                rightOpen
-                  ? 'border-white/15 bg-white/10 text-white'
-                  : 'border-line bg-white/[0.03] text-gray-300 hover:border-lineLight hover:text-white'
+                rightOpen ? 'theme-pill-active border-transparent' : 'border-line bg-white/[0.04] text-gray-200 hover:border-lineLight'
               }`}
-              title={rightOpen ? '收起右侧 AI 助手（获得更宽广画布）' : '打开右侧 AI 助手'}
             >
               {rightOpen ? <PanelRightClose className="h-3.5 w-3.5" /> : <PanelRightOpen className="h-3.5 w-3.5" />}
-              <span>{rightOpen ? '收起助手' : 'AI 助手'}</span>
+              <span>{rightOpen ? '收起导演' : 'AI 导演'}</span>
             </button>
           </div>
         </header>
 
-        {/* 新版本自动推送横幅（纯覆盖更新，零数据丢失） */}
+        {/* 新版本自动推送横幅（仅在发现新版本时出现） */}
         {updateInfo?.has_update && !hideUpdateBanner && (
-          <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-emerald-400/25 bg-gradient-to-r from-emerald-500/[0.12] via-teal-500/[0.08] to-sky-500/[0.08] px-6 py-1.5 text-xs text-emerald-100">
+          <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-emerald-400/25 bg-emerald-500/[0.1] px-6 py-1.5 text-xs text-emerald-200">
             <span className="inline-flex items-center gap-1.5 font-medium">
               <ArrowUpCircle className="h-3.5 w-3.5 text-emerald-400" />
-              发现星幕工坊新版本 v{updateInfo.latest_version}（纯覆盖更新，自动备份并完整保留全部项目、素材与 API 密钥）
+              发现星幕工坊新版本 v{updateInfo.latest_version}（纯覆盖无损升级，保留全部项目、素材与密钥）
             </span>
             <button
               onClick={() => setUpdateOpen(true)}
               className="rounded-full bg-emerald-400 px-2.5 py-0.5 text-[11px] font-semibold text-black transition hover:bg-emerald-300"
             >
-              立即查看更新
+              立即更新
             </button>
-            <button
-              onClick={() => setHideUpdateBanner(true)}
-              className="ml-auto text-gray-400 transition hover:text-white"
-              title="本次隐藏提醒"
-            >
+            <button onClick={() => setHideUpdateBanner(true)} className="ml-auto text-gray-400 hover:text-white" title="隐藏">
               ✕
             </button>
           </div>
         )}
 
-        {/* 轻量演示引导条（可关闭） */}
-        {!hideTip && models.some((m) => m.is_default && m.provider_type === 'demo' && (m.capability === 'image' || m.capability === 'video')) && (
-          <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-amber-400/15 bg-gradient-to-r from-amber-500/[0.08] via-sky-500/[0.05] to-transparent px-6 py-1.5 text-xs text-amber-100/90">
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-              当前运行在内置演示引擎（零配置即可全流程出片）
-            </span>
-            <button
-              onClick={() => setModelsOpen(true)}
-              className="rounded-full bg-amber-300 px-2.5 py-0.5 text-[11px] font-semibold text-black transition hover:bg-amber-200"
-            >
-              接入真实 API
-            </button>
-            <div className="hidden items-center gap-1.5 text-[11px] text-gray-400 lg:flex">
-              <button onClick={() => window.dispatchEvent(new Event('start-script'))} className="hover:text-white">
-                ① 拖入文案
-              </button>
-              <span>→</span>
-              <button onClick={() => setView('assets')} className="hover:text-white">
-                ② 批量出资产
-              </button>
-              <span>→</span>
-              <button onClick={() => setView('storyboard')} className="hover:text-white">
-                ③ 分镜与配音
-              </button>
-              <span>→</span>
-              <button onClick={() => setView('editor')} className="hover:text-white">
-                ④ 一键剪辑成片
-              </button>
-            </div>
-            <button onClick={() => setHideTip(true)} className="ml-auto text-gray-500 transition hover:text-white" title="关闭提示">
-              ✕
-            </button>
-          </div>
-        )}
-
-        {/* 中央工作区 + 右侧 AI 拆解助手 */}
+        {/* 主内容 + 默认收起的 AI 导演侧栏 */}
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <main className="min-w-0 flex-1 overflow-hidden">
-            {!detail ? (
+            {view === 'home' ? (
+              <HomeView
+                projects={projects}
+                activeProjectId={activeProjectId}
+                activeAssets={detail?.assets || []}
+                activeShots={detail?.shots || []}
+                libraryCount={libraryItems.length}
+                onSelectProject={(id) => setActiveProjectId(id)}
+                onCreateProject={handleNewProject}
+                onDeleteProject={(id) => handleDeleteProject(id)}
+                onRefresh={refreshAll}
+                onOpenView={handleOpenView}
+                onToast={showToast}
+              />
+            ) : view === 'extensions' ? (
+              <ExtensionsView
+                updateInfo={updateInfo}
+                onOpenUpdateModal={() => setUpdateOpen(true)}
+                onUpdateInfoChange={(next) => {
+                  setUpdateInfo(next)
+                  if (next.has_update) setHideUpdateBanner(false)
+                }}
+                onToast={showToast}
+              />
+            ) : !detail ? (
               <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-gray-400">
-                <div className="h-9 w-9 animate-spin rounded-full border-2 border-sky-400/30 border-t-sky-400" />
+                <div className="h-8 w-8 animate-spin rounded-full border-2 border-sky-400/30 border-t-sky-400" />
                 <span>正在唤醒工作台...</span>
               </div>
             ) : view === 'assets' ? (
@@ -538,7 +544,7 @@ export function App() {
                 exportCount={detail.exports.length}
                 onRefresh={refreshAll}
                 onRefreshLibrary={loadLibrary}
-                onSwitchView={setView}
+                onSwitchView={(v) => handleOpenView(v)}
                 onToast={showToast}
               />
             ) : view === 'library' ? (
@@ -556,9 +562,13 @@ export function App() {
                 refreshToken={refreshToken}
                 models={models}
                 shots={detail.shots}
+                assets={detail.assets}
+                libraryItems={libraryItems}
                 theme={theme}
+                launchIntent={canvasIntent}
+                onClearLaunchIntent={() => setCanvasIntent(null)}
                 onRefresh={refreshAll}
-                onSwitchView={setView}
+                onSwitchView={(v) => handleOpenView(v)}
                 onToast={showToast}
               />
             ) : view === 'storyboard' ? (
@@ -568,7 +578,7 @@ export function App() {
                 assets={detail.assets}
                 models={models}
                 onRefresh={refreshAll}
-                onSwitchView={setView}
+                onSwitchView={(v) => handleOpenView(v)}
                 onToast={showToast}
               />
             ) : view === 'studio' ? (
@@ -604,14 +614,44 @@ export function App() {
         </div>
       </div>
 
+      {/* Ctrl+K 快捷命令面板 */}
+      {cmdOpen && (
+        <div className="fixed inset-0 z-[75] flex items-start justify-center bg-black/60 pt-24 p-4 backdrop-blur-sm" onClick={() => setCmdOpen(false)}>
+          <div className="glass-card w-full max-w-md overflow-hidden rounded-2xl shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+              <Search className="h-4 w-4 text-gray-400" />
+              <input
+                autoFocus
+                value={cmdQuery}
+                onChange={(e) => setCmdQuery(e.target.value)}
+                placeholder="输入页面、配色或操作关键词..."
+                className="flex-1 bg-transparent text-sm text-white outline-none placeholder:text-gray-500"
+              />
+              <button onClick={() => setCmdOpen(false)} className="text-gray-400 hover:text-white">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="max-h-72 overflow-y-auto p-2 text-xs">
+              {cmdItems.map((it) => (
+                <button
+                  key={it.label}
+                  onClick={() => {
+                    it.action()
+                    setCmdOpen(false)
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-gray-200 transition hover:bg-white/[0.08] hover:text-white"
+                >
+                  <span>{it.label}</span>
+                </button>
+              ))}
+              {cmdItems.length === 0 && <div className="px-3 py-6 text-center text-gray-500">未找到匹配指令</div>}
+            </div>
+          </div>
+        </div>
+      )}
+
       <BusyBar />
-      <ModelManagerModal
-        open={modelsOpen}
-        onClose={() => setModelsOpen(false)}
-        models={models}
-        presets={presets}
-        onRefresh={loadModels}
-      />
+      <ModelManagerModal open={modelsOpen} onClose={() => setModelsOpen(false)} models={models} presets={presets} onRefresh={loadModels} />
       <UpdateModal
         open={updateOpen}
         onClose={() => setUpdateOpen(false)}
@@ -625,17 +665,11 @@ export function App() {
 
       {toast && (
         <div
-          className={`fixed bottom-6 left-1/2 z-[70] flex -translate-x-1/2 animate-fadeIn items-center gap-2 rounded-full border px-4 py-2 text-xs font-medium shadow-2xl backdrop-blur-xl ${
-            toast.isErr
-              ? 'border-red-500/40 bg-[#240d12]/95 text-red-100'
-              : 'border-sky-400/35 bg-[#0c1424]/95 text-sky-50'
+          className={`fixed bottom-6 left-1/2 z-[80] flex -translate-x-1/2 items-center gap-2 rounded-full border px-4 py-2 text-xs font-medium shadow-2xl backdrop-blur-xl ${
+            toast.isErr ? 'border-red-500/40 bg-[#240d12]/95 text-red-100' : 'border-lineLight bg-[#11151d]/95 text-gray-100'
           }`}
         >
-          {toast.isErr ? (
-            <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-400" />
-          ) : (
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-teal-400" />
-          )}
+          {toast.isErr ? <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-400" /> : <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />}
           <span>{toast.text}</span>
         </div>
       )}

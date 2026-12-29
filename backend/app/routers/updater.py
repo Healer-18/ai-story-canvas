@@ -1,6 +1,7 @@
 import asyncio
 from datetime import datetime, timezone
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -18,8 +19,29 @@ import httpx
 from pydantic import BaseModel
 
 from ..config import APP_VERSION, BASE_DIR, PROJECT_ROOT, UPDATE_REPO
+from ..schemas import UpdaterPrefsRequest
 
 router = APIRouter(prefix="/api/updater", tags=["updater"])
+
+PREFS_FILE = BASE_DIR / "data" / "updater_prefs.json"
+
+
+def _load_prefs() -> Dict[str, Any]:
+    try:
+        if PREFS_FILE.is_file():
+            data = json.loads(PREFS_FILE.read_text(encoding="utf-8", errors="ignore"))
+            if isinstance(data, dict):
+                return {"auto_update": bool(data.get("auto_update", False))}
+    except Exception:
+        pass
+    return {"auto_update": False}
+
+
+def _save_prefs(prefs: Dict[str, Any]) -> Dict[str, Any]:
+    clean = {"auto_update": bool(prefs.get("auto_update", False))}
+    PREFS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    PREFS_FILE.write_text(json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
+    return clean
 
 # 仅允许从官方可信 GitHub 域名拉取更新包
 ALLOWED_UPDATE_HOSTS = {
@@ -121,20 +143,26 @@ def _file_sha256(path: Path) -> str:
 
 
 def _schedule_self_restart(port: int = 8000) -> None:
-    """延迟 1.5 秒平滑退出当前进程并拉起新版本服务进程，确保前端先收到成功响应。"""
+    """延迟 1.5 秒平滑退出当前进程并彻底无黑框拉起新版本服务进程，确保前端先收到成功响应。"""
 
     def _worker():
         time.sleep(1.5)
         py_exe = sys.executable
         backend_dir = str(BASE_DIR)
+        log_dir = BASE_DIR / "data" / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        log_file = str(log_dir / "server.log")
         try:
             if os.name == "nt":
+                pyw = Path(py_exe).with_name("pythonw.exe")
+                runner = str(pyw) if pyw.is_file() else py_exe
                 ps_cmd = (
                     f"Start-Sleep -Milliseconds 1400; "
                     f"Set-Location -LiteralPath '{backend_dir}'; "
-                    f"Start-Process -FilePath '{py_exe}' "
+                    f"Start-Process -FilePath '{runner}' "
                     f"-ArgumentList '-m','uvicorn','app.main:app','--host','127.0.0.1','--port','{port}' "
-                    f"-WorkingDirectory '{backend_dir}' -WindowStyle Hidden"
+                    f"-WorkingDirectory '{backend_dir}' -WindowStyle Hidden "
+                    f"-RedirectStandardOutput '{log_file}' -RedirectStandardError '{log_file}'"
                 )
                 flags = (
                     getattr(subprocess, "DETACHED_PROCESS", 0)
@@ -149,7 +177,7 @@ def _schedule_self_restart(port: int = 8000) -> None:
             else:
                 sh_cmd = (
                     f"sleep 1.5 && cd '{backend_dir}' && "
-                    f"nohup '{py_exe}' -m uvicorn app.main:app --host 127.0.0.1 --port {port} >/dev/null 2>&1 &"
+                    f"nohup '{py_exe}' -m uvicorn app.main:app --host 127.0.0.1 --port {port} >> '{log_file}' 2>&1 &"
                 )
                 subprocess.Popen(["/bin/sh", "-c", sh_cmd], start_new_session=True, close_fds=True)
         finally:
@@ -189,12 +217,15 @@ async def _fetch_latest_release() -> Dict[str, Any]:
     latest_ver = tag.lstrip("vV") or APP_VERSION
     assets = rel.get("assets") or []
 
-    # 优先挑选内置编译前端的 Windows 开箱成品包
+    # 优先挑选内置编译前端的双平台开箱成品包
     picked = None
-    for a in assets:
-        name = str(a.get("name") or "").lower()
-        if name.endswith(".zip") and ("win-ready" in name or "ready" in name):
-            picked = a
+    for kw in ("win-mac-ready", "win-ready", "ready"):
+        for a in assets:
+            name = str(a.get("name") or "").lower()
+            if name.endswith(".zip") and kw in name:
+                picked = a
+                break
+        if picked:
             break
     if not picked:
         for a in assets:
@@ -203,10 +234,12 @@ async def _fetch_latest_release() -> Dict[str, Any]:
                 break
 
     download_url = (picked.get("browser_download_url") if picked else "") or str(rel.get("zipball_url") or "")
+    prefs = _load_prefs()
     return {
         "current_version": APP_VERSION,
         "latest_version": latest_ver,
         "has_update": _is_newer(latest_ver, APP_VERSION),
+        "auto_update": prefs["auto_update"],
         "release_name": str(rel.get("name") or tag or f"v{latest_ver}"),
         "release_notes": str(rel.get("body") or ""),
         "release_url": str(rel.get("html_url") or f"https://github.com/{UPDATE_REPO}/releases"),
@@ -230,9 +263,11 @@ def updater_status():
             reverse=True,
         )[:5]:
             backups.append({"name": p.name, "size_kb": p.stat().st_size // 1024})
+    prefs = _load_prefs()
     return {
         "current_version": APP_VERSION,
         "update_repo": UPDATE_REPO,
+        "auto_update": prefs["auto_update"],
         "protected_data": [
             "backend/data/studio.db（项目、API 密钥、公共素材库）",
             "backend/data/storage（全部图片、视频、配音与成片）",
@@ -240,6 +275,13 @@ def updater_status():
         ],
         "backups": backups,
     }
+
+
+@router.post("/prefs")
+def update_updater_prefs(payload: UpdaterPrefsRequest):
+    """开启或关闭「启动时自动拉取并静默覆盖更新」偏好。"""
+    saved = _save_prefs({"auto_update": payload.auto_update})
+    return {"ok": True, **saved}
 
 
 @router.get("/check")
@@ -259,6 +301,7 @@ async def check_update(force: bool = False):
             "current_version": APP_VERSION,
             "latest_version": APP_VERSION,
             "has_update": False,
+            "auto_update": _load_prefs()["auto_update"],
             "release_name": "",
             "release_notes": "",
             "release_url": f"https://github.com/{UPDATE_REPO}/releases",
@@ -314,6 +357,11 @@ def _extract_overlay_zip(zip_path: Path) -> Tuple[int, int, List[str], str]:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 tmp_target.write_bytes(data)
                 os.replace(tmp_target, target)
+                if os.name != "nt" and (rel.endswith((".command", ".sh")) or rel == "xingmu"):
+                    try:
+                        os.chmod(target, 0o755)
+                    except Exception:
+                        pass
                 updated += 1
             except PermissionError:
                 warnings.append(f"跳过占用中文件：{rel}")

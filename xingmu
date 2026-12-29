@@ -1,0 +1,7 @@
+#!/usr/bin/env sh
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+PY="$ROOT/backend/.venv/bin/python"
+if [ ! -x "$PY" ]; then
+  PY="python3"
+fi
+exec "$PY" "$ROOT/backend/xingmu_cli.py" "$@"

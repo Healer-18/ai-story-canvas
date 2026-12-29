@@ -98,10 +98,22 @@ export const UpdateModal: React.FC<Props> = ({ open, onClose, info, onInfoChange
     }
   }
 
-  const currentVer = info?.current_version || status?.current_version || '2.1.0'
+  const currentVer = info?.current_version || status?.current_version || '3.0.0'
   const latestVer = info?.latest_version || currentVer
   const hasUpdate = Boolean(info?.has_update)
   const busy = phase === 'applying' || phase === 'restarting'
+  const autoOn = Boolean(status?.auto_update ?? info?.auto_update)
+
+  const handleToggleAuto = async () => {
+    try {
+      const res = await api.setUpdaterPrefs(!autoOn)
+      setStatus((prev) => (prev ? { ...prev, auto_update: res.auto_update } : prev))
+      if (info) onInfoChange({ ...info, auto_update: res.auto_update })
+      onToast(res.auto_update ? '已开启自动拉取静默更新' : '已切换为手动确认更新')
+    } catch (err: any) {
+      onToast(err.message || '保存失败', true)
+    }
+  }
 
   return (
     <div className="fixed inset-0 z-[65] flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
@@ -176,6 +188,21 @@ export const UpdateModal: React.FC<Props> = ({ open, onClose, info, onInfoChange
               </div>
             )}
           </div>
+
+          {/* 自动更新偏好开关 */}
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-line bg-white/[0.03] px-4 py-3 text-xs">
+            <div>
+              <div className="font-medium text-white">启动时自动拉取并静默覆盖更新</div>
+              <div className="mt-0.5 text-[11px] text-gray-400">自动备份数据库、保留全部资料与密钥，完成后无黑框自动重启</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={autoOn}
+              disabled={busy}
+              onChange={handleToggleAuto}
+              className="h-4 w-4 accent-emerald-400"
+            />
+          </label>
 
           {/* 更新说明 */}
           {info?.release_notes && (

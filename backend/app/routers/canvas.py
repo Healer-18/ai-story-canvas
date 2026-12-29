@@ -30,7 +30,9 @@ from ..schemas import (
     CanvasPositionsRequest,
     CanvasQuickNodeRequest,
     CanvasRunDownstreamRequest,
+    CanvasWritebackShotRequest,
     ExtrapolateFrameRequest,
+    FreeCanvasSaveRequest,
     GridGenerateRequest,
     GridSplitRequest,
     WorkflowTemplateCreate,
@@ -1000,3 +1002,124 @@ def apply_workflow_template(project_id: int, template_id: int, db: Session = Dep
     _save_node_pos(meta, gid, gx, gy)
     db.commit()
     return {"ok": True, "group_id": gid, "created_count": len(created_ids)}
+
+
+def _default_free_canvas_state() -> Dict[str, Any]:
+    return {
+        "active_board_id": "main",
+        "boards": [
+            {
+                "id": "main",
+                "name": "主画板 · 灵感编排",
+                "nodes": [],
+                "edges": [],
+            }
+        ],
+    }
+
+
+@router.get("/projects/{project_id}/canvas/free")
+def get_free_canvas(project_id: int, db: Session = Depends(get_db)):
+    """读取独立的多画板自由节点工作区（与剧本流水线彻底隔离，互不干扰）。"""
+    p = db.query(Project).filter(Project.id == project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="项目不存在")
+    meta = _get_or_create_meta(db, project_id)
+    raw = getattr(meta, "free_canvas_json", "{}") or "{}"
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, dict) or not isinstance(data.get("boards"), list) or len(data["boards"]) == 0:
+            return _default_free_canvas_state()
+        return {
+            "active_board_id": data.get("active_board_id") or data["boards"][0].get("id") or "main",
+            "boards": data["boards"],
+        }
+    except Exception:
+        return _default_free_canvas_state()
+
+
+@router.put("/projects/{project_id}/canvas/free")
+def save_free_canvas(
+    project_id: int,
+    payload: FreeCanvasSaveRequest,
+    db: Session = Depends(get_db),
+):
+    """保存独立的多画板自由节点工作区状态。"""
+    p = db.query(Project).filter(Project.id == project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="项目不存在")
+    meta = _get_or_create_meta(db, project_id)
+    boards = payload.boards if payload.boards else _default_free_canvas_state()["boards"]
+    state = {"active_board_id": payload.active_board_id or boards[0].get("id") or "main", "boards": boards}
+    meta.free_canvas_json = json.dumps(state, ensure_ascii=False)
+    db.commit()
+    return {"ok": True, **state}
+
+
+@router.post("/projects/{project_id}/canvas/writeback-shot")
+def writeback_canvas_to_shot(
+    project_id: int,
+    payload: CanvasWritebackShotRequest,
+    db: Session = Depends(get_db),
+):
+    """将画布节点产出的高清图片或视频一键回写到指定分镜的首帧、尾帧或视频槽位。"""
+    shot = db.query(Shot).filter(Shot.id == payload.target_shot_id, Shot.project_id == project_id).first()
+    if not shot:
+        raise HTTPException(status_code=404, detail="目标分镜不存在")
+
+    src = (payload.source_node_id or "").strip()
+    img_url = ""
+    vid_url = ""
+    if src.startswith("asset-"):
+        try:
+            aid = int(src.split("-", 1)[1])
+            a = db.query(Asset).filter(Asset.id == aid, Asset.project_id == project_id).first()
+            if a:
+                img_url = a.image_url or ""
+                vid_url = a.media_url or ""
+        except Exception:
+            pass
+    elif src.startswith("shot-img-") or src.startswith("shot-vid-"):
+        try:
+            sid = int(src.rsplit("-", 1)[1])
+            s0 = db.query(Shot).filter(Shot.id == sid, Shot.project_id == project_id).first()
+            if s0:
+                img_url = s0.image_url or ""
+                vid_url = s0.video_url or ""
+        except Exception:
+            pass
+    elif src.startswith("free-"):
+        meta = _get_or_create_meta(db, project_id)
+        try:
+            data = json.loads(getattr(meta, "free_canvas_json", "{}") or "{}")
+            for b in data.get("boards") or []:
+                for n in b.get("nodes") or []:
+                    if n.get("id") == src:
+                        nd = n.get("data") or {}
+                        img_url = nd.get("imageUrl") or ""
+                        vid_url = nd.get("mediaUrl") or ""
+                        break
+        except Exception:
+            pass
+
+    slot = (payload.slot or "image").strip().lower()
+    if slot == "video":
+        if not vid_url:
+            raise HTTPException(status_code=400, detail="当前节点还没有可回写的视频文件")
+        shot.video_history_json = _push_history(getattr(shot, "video_history_json", "[]"), vid_url, shot.video_url, label="画布回写")
+        shot.video_url = vid_url
+        shot.video_status = "done"
+    elif slot == "tail":
+        if not img_url:
+            raise HTTPException(status_code=400, detail="当前节点还没有可回写的图片文件")
+        shot.tail_image_url = img_url
+    else:
+        if not img_url:
+            raise HTTPException(status_code=400, detail="当前节点还没有可回写的图片文件")
+        shot.image_history_json = _push_history(getattr(shot, "image_history_json", "[]"), img_url, shot.image_url, label="画布回写")
+        shot.image_url = img_url
+        shot.image_status = "done"
+
+    db.commit()
+    db.refresh(shot)
+    return {"ok": True, "slot": slot, "shot": serialize_shot(shot)}

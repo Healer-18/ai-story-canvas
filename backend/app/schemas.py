@@ -50,6 +50,8 @@ class AssetUpdate(BaseModel):
     prompt: Optional[str] = None
     variants: Optional[List[str]] = None
     voice_name: Optional[str] = None
+    voice_speed: Optional[float] = None
+    voice_sample_url: Optional[str] = None
     canvas_x: Optional[float] = None
     canvas_y: Optional[float] = None
 
@@ -123,6 +125,9 @@ class ShotUpdate(BaseModel):
     dialogue: Optional[str] = None
     visual_prompt: Optional[str] = None
     camera_motion: Optional[str] = None
+    camera_strength: Optional[int] = None
+    negative_prompt: Optional[str] = None
+    tail_image_url: Optional[str] = None
     linked_asset_ids: Optional[List[int]] = None
     speaker_asset_id: Optional[int] = None
 
@@ -267,3 +272,25 @@ class LibraryItemUpdate(BaseModel):
     prompt: Optional[str] = None
     variants: Optional[List[str]] = None
     voice_name: Optional[str] = None
+
+
+class TtsPreviewRequest(BaseModel):
+    text: str
+    voice_name: str = ""
+    speed: float = 1.0
+    model_config_id: Optional[int] = None
+
+
+class FreeCanvasSaveRequest(BaseModel):
+    active_board_id: str = "main"
+    boards: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class CanvasWritebackShotRequest(BaseModel):
+    source_node_id: str
+    target_shot_id: int
+    slot: str = "image"  # image | tail | video
+
+
+class UpdaterPrefsRequest(BaseModel):
+    auto_update: bool = False

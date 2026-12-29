@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   ArrowDown,
   ArrowUp,
@@ -11,6 +11,7 @@ import {
   Plus,
   Sparkles,
   Trash2,
+  Upload,
 } from 'lucide-react'
 import { api } from '../api'
 import type { ActiveView, Asset, ModelConfig, Shot, TtsVoice } from '../types'
@@ -33,6 +34,10 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
   const [pickingShotId, setPickingShotId] = useState<number | null>(null)
   const [drafts, setDrafts] = useState<Record<number, { dialogue: string; visual_prompt: string }>>({})
   const [ttsVoices, setTtsVoices] = useState<TtsVoice[]>([])
+  const [openNegMap, setOpenNegMap] = useState<Record<number, boolean>>({})
+  const audioUploadRef = useRef<HTMLInputElement | null>(null)
+  const tailUploadRef = useRef<HTMLInputElement | null>(null)
+  const uploadShotIdRef = useRef<number | null>(null)
 
   useEffect(() => {
     api.listTtsVoices().then(setTtsVoices).catch(() => {})
@@ -126,6 +131,46 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
+      <input
+        ref={audioUploadRef}
+        type="file"
+        accept=".mp3,.wav,.m4a,.aac,.ogg,.flac"
+        className="hidden"
+        onChange={async (e) => {
+          const f = e.target.files?.[0]
+          const sid = uploadShotIdRef.current
+          if (!f || !sid) return
+          try {
+            await api.uploadShotAudio(sid, f)
+            await onRefresh()
+            onToast('已上传本地真人配音并同步时长')
+          } catch (err: any) {
+            onToast(err.message || '上传配音失败', true)
+          } finally {
+            e.target.value = ''
+          }
+        }}
+      />
+      <input
+        ref={tailUploadRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={async (e) => {
+          const f = e.target.files?.[0]
+          const sid = uploadShotIdRef.current
+          if (!f || !sid) return
+          try {
+            await api.uploadShotTailImage(sid, f)
+            await onRefresh()
+            onToast('已更新分镜尾帧参考图')
+          } catch (err: any) {
+            onToast(err.message || '上传尾帧图失败', true)
+          } finally {
+            e.target.value = ''
+          }
+        }}
+      />
       {/* 顶栏控制区 */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-7 py-5">
         <div>
@@ -566,8 +611,80 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                     </div>
                   </div>
 
-                  {/* 右侧台词与画面提示词 */}
+                  {/* 右侧台词、六维运镜与画面提示词 */}
                   <div className="flex flex-col justify-between gap-2.5 text-xs">
+                    {/* 六维运镜控制条 + 强度滑块 + 尾帧槽 */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-white/[0.025] px-3 py-2">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="mr-1 text-[11px] text-gray-400">运镜：</span>
+                        {['推近', '拉远', '横移', '升降', '环绕', '固定'].map((mv) => {
+                          const active = (s.camera_motion || '').includes(mv)
+                          return (
+                            <button
+                              key={mv}
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await api.updateShot(s.id, { camera_motion: mv })
+                                  await onRefresh()
+                                } catch (err: any) {
+                                  onToast(err.message || '更新运镜失败', true)
+                                }
+                              }}
+                              className={`rounded-lg border px-2 py-0.5 text-[11px] transition ${
+                                active ? 'theme-pill-active border-transparent' : 'border-line text-gray-400 hover:text-white'
+                              }`}
+                            >
+                              {mv}
+                            </button>
+                          )
+                        })}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                        <span className="text-gray-400">强度</span>
+                        <input
+                          type="range"
+                          min={1}
+                          max={10}
+                          value={s.camera_strength || 5}
+                          onChange={async (e) => {
+                            try {
+                              await api.updateShot(s.id, { camera_strength: Number(e.target.value) })
+                              await onRefresh()
+                            } catch {
+                              // 忽略
+                            }
+                          }}
+                          className="w-20 accent-sky-400"
+                        />
+                        <span className="w-4 text-right font-mono font-semibold text-white">{s.camera_strength || 5}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            uploadShotIdRef.current = s.id
+                            tailUploadRef.current?.click()
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-line bg-white/[0.04] px-2 py-0.5 text-[11px] text-gray-200 hover:border-lineLight"
+                          title="上传本镜尾帧参考图用于首尾帧精准衔接"
+                        >
+                          <Upload className="h-3 w-3" /> {s.tail_image_url ? '已设尾帧' : '传尾帧'}
+                        </button>
+                        {s.tail_image_url && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await api.updateShot(s.id, { tail_image_url: '' })
+                              await onRefresh()
+                            }}
+                            className="text-gray-400 hover:text-red-400"
+                            title="清空尾帧"
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
                     <div className="space-y-2">
                       <div>
                         <label className="mb-1 block text-[11px] text-gray-400">台词 / 旁白（同步用于字幕与配音）</label>
@@ -602,6 +719,30 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                           }}
                           className="w-full rounded-xl border border-line bg-[#090c14] px-3 py-2 text-xs text-gray-200 outline-none focus:border-sky-400/60"
                         />
+                      </div>
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => setOpenNegMap((p) => ({ ...p, [s.id]: !p[s.id] }))}
+                          className="text-[11px] text-gray-400 hover:text-white"
+                        >
+                          {openNegMap[s.id] ? '▾ 收起反向提示词' : '▸ 反向提示词（点击展开）'}
+                        </button>
+                        {openNegMap[s.id] && (
+                          <input
+                            defaultValue={s.negative_prompt || ''}
+                            onBlur={async (e) => {
+                              try {
+                                await api.updateShot(s.id, { negative_prompt: e.target.value })
+                                await onRefresh()
+                              } catch {
+                                // 忽略
+                              }
+                            }}
+                            placeholder="例如：模糊, 手指畸形, 画面抖动, 水印文字"
+                            className="mt-1.5 w-full rounded-xl border border-line bg-[#090c14] px-3 py-1.5 text-xs text-gray-200 outline-none"
+                          />
+                        )}
                       </div>
                     </div>
 
@@ -646,7 +787,17 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                         }}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-500/15 px-3 py-1.5 text-[11px] font-medium text-amber-100 transition hover:bg-amber-500/25 disabled:opacity-50"
                       >
-                        <Sparkles className="h-3 w-3" /> {busyKey === `aud-${s.id}` ? '配音中...' : s.audio_url ? '重配音' : '生成配音'}
+                        <Sparkles className="h-3 w-3" /> {busyKey === `aud-${s.id}` ? '配音中...' : s.audio_url ? '重配音' : '生成 AI 配音'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          uploadShotIdRef.current = s.id
+                          audioUploadRef.current?.click()
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white/[0.04] px-3 py-1.5 text-[11px] text-gray-200 transition hover:border-lineLight"
+                      >
+                        <Upload className="h-3 w-3" /> 上传真人配音
                       </button>
                       {s.audio_url && <audio src={s.audio_url} controls className="h-8 max-w-[220px]" />}
                       {s.audio_duration_sec > 0 && (

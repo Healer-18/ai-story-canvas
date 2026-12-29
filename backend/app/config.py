@@ -26,7 +26,9 @@ DATABASE_URL = os.getenv(
     f"sqlite:///{(BASE_DIR / 'data' / 'studio.db').as_posix()}",
 )
 STORAGE_DIR = Path(os.getenv("STORAGE_DIR", str(BASE_DIR / "data" / "storage"))).resolve()
+STARTER_ASSETS_DIR = (BASE_DIR / "app" / "starter_assets").resolve()
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+STARTER_ASSETS_DIR.mkdir(parents=True, exist_ok=True)
 (BASE_DIR / "data").mkdir(parents=True, exist_ok=True)
 
 for sub in ("uploads", "images", "videos", "audio", "exports", "bgm"):
@@ -50,11 +52,17 @@ ALLOWED_SCRIPT_EXTS: Set[str] = {".txt", ".md", ".docx", ".srt"}
 
 
 def safe_media_path(rel_url: str) -> Path:
-    """将 /media/... 相对路径安全映射到本地存储目录，彻底防止路径穿越。"""
+    """将 /media/... 或 /starter-assets/... 相对路径安全映射到本地存储目录，彻底防止路径穿越。"""
     raw = (rel_url or "").strip()
     if not raw:
         raise ValueError("文件路径为空")
     cleaned = raw.replace("\\", "/")
+    if cleaned.startswith("/starter-assets/"):
+        sub = cleaned[len("/starter-assets/") :].lstrip("/")
+        candidate = (STARTER_ASSETS_DIR / sub).resolve()
+        if not candidate.is_relative_to(STARTER_ASSETS_DIR):
+            raise ValueError("非法文件路径：不允许访问预置素材目录之外的文件")
+        return candidate
     if cleaned.startswith("/media/"):
         cleaned = cleaned[len("/media/") :]
     elif cleaned.startswith("media/"):
@@ -67,7 +75,7 @@ def safe_media_path(rel_url: str) -> Path:
 
 
 def cleanup_media_files(rel_urls: Iterable[str]) -> None:
-    """安全删除存储目录内的指定媒体文件，忽略不存在或非本地文件。"""
+    """安全删除存储目录内的指定媒体文件，忽略预置素材与不存在的文件。"""
     for url in set(u for u in rel_urls if u and str(u).startswith("/media/")):
         try:
             path = safe_media_path(str(url))

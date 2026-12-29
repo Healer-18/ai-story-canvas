@@ -17,6 +17,7 @@ from ..config import (
 from ..db import Asset, LibraryItem, Project, Shot, get_db
 from ..schemas import LibraryItemCreate, LibraryItemUpdate
 from ..serializers import serialize_asset, serialize_library_item
+from ..starter_pack import seed_starter_library, seed_starter_templates
 
 router = APIRouter(prefix="/api/library", tags=["library"])
 
@@ -42,6 +43,20 @@ def list_library(asset_type: Optional[str] = None, db: Session = Depends(get_db)
         q = q.filter(LibraryItem.asset_type == asset_type)
     items = q.order_by(LibraryItem.updated_at.desc(), LibraryItem.id.desc()).all()
     return [serialize_library_item(i) for i in items]
+
+
+@router.post("/seed-starter")
+def seed_starter_pack_endpoint(db: Session = Depends(get_db)):
+    """一键补充内置开源预置素材与工作流模板（按名称去重，绝不覆盖用户数据）。"""
+    added_lib = seed_starter_library(db)
+    added_tpl = seed_starter_templates(db)
+    total_lib = db.query(LibraryItem).count()
+    return {
+        "ok": True,
+        "added_library": added_lib,
+        "added_templates": added_tpl,
+        "total_library": total_lib,
+    }
 
 
 @router.post("")

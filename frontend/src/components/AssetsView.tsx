@@ -72,7 +72,11 @@ export const AssetsView: React.FC<Props> = ({
   const [newDesc, setNewDesc] = useState('')
   const [newPrompt, setNewPrompt] = useState('')
   const [ttsVoices, setTtsVoices] = useState<TtsVoice[]>([])
+  const [voiceMode, setVoiceMode] = useState<'preset' | 'clone' | 'custom'>('preset')
+  const [previewBusy, setPreviewBusy] = useState(false)
+  const [previewAudioUrl, setPreviewAudioUrl] = useState('')
   const uploadInputRef = useRef<HTMLInputElement | null>(null)
+  const voiceUploadRef = useRef<HTMLInputElement | null>(null)
   const uploadTargetId = useRef<number | null>(null)
 
   useEffect(() => {
@@ -176,11 +180,48 @@ export const AssetsView: React.FC<Props> = ({
   }
 
   const openEditor = (a: Asset) => {
-    setEditing({ ...a })
+    setEditing({ ...a, voice_speed: a.voice_speed || 1.0 })
     setPreviewTab('front')
+    setPreviewAudioUrl('')
+    setVoiceMode(a.voice_sample_url ? 'clone' : a.voice_name && !ttsVoices.some((v) => v.id === a.voice_name) ? 'custom' : 'preset')
     setGenMode(a.asset_type === 'video' ? (a.image_url ? 'image_to_video' : 'text_to_video') : a.image_url ? 'image_to_image' : 'text_to_image')
     setRefImageUrl(a.image_url || '')
     setSelectedModelId('')
+  }
+
+  const handleAutoMatchVoice = (asset: Asset) => {
+    const txt = `${asset.name} ${asset.description} ${asset.prompt}`
+    let pick = 'zh-CN-YunxiNeural'
+    if (/女|妹|姐|妈|姨|网红|博主|公主|小姐|仙女/.test(txt)) {
+      pick = /活泼|网红|探店|博主|甜/.test(txt) ? 'zh-CN-XiaoyiNeural' : /总监|职场|顾问|温柔/.test(txt) ? 'zh-CN-XiaohanNeural' : 'zh-CN-XiaoxiaoNeural'
+    } else if (/绑匪|反派|大佬|老板|硬汉|侦探|警|冷酷|沙哑/.test(txt)) {
+      pick = 'zh-CN-YunjianNeural'
+    } else if (/专家|教授|播音|旁白|解说|新闻|医生/.test(txt)) {
+      pick = 'zh-CN-YunyangNeural'
+    } else if (/少年|黑客|极客|男孩/.test(txt)) {
+      pick = 'zh-CN-YunxiaNeural'
+    }
+    setVoiceMode('preset')
+    setEditing((prev) => (prev ? { ...prev, voice_name: pick } : prev))
+    onToast(`已按角色设定智能匹配声线：${voiceNameMap[pick] || pick}`)
+  }
+
+  const handlePreviewVoice = async (asset: Asset) => {
+    setPreviewBusy(true)
+    try {
+      const sampleText = asset.description?.slice(0, 32) || `你好，我是${asset.name}，很高兴进入星幕工坊片场。`
+      const res = await api.previewTts({
+        text: sampleText,
+        voice_name: asset.voice_name || '',
+        speed: asset.voice_speed || 1.0,
+      })
+      setPreviewAudioUrl(res.url)
+      onToast(`已合成试听（${res.duration_sec}s）`)
+    } catch (err: any) {
+      onToast(err.message || '试听合成失败', true)
+    } finally {
+      setPreviewBusy(false)
+    }
   }
 
   const handleGenerateTurnaround = async (asset: Asset, modelConfigId?: number | null, promptOverride?: string) => {
@@ -492,7 +533,7 @@ export const AssetsView: React.FC<Props> = ({
                             <button
                               onClick={() => handleGenerateOne(a)}
                               disabled={busy}
-                              className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-[11px] font-semibold text-black shadow-lg transition hover:bg-sky-100 active:scale-95 disabled:opacity-50"
+                              className="poster-redraw-btn inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-semibold shadow-lg transition active:scale-95 disabled:opacity-50"
                             >
                               {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
                               {busy ? '渲染中' : a.image_url || a.media_url ? '重绘' : '生成'}
@@ -665,22 +706,116 @@ export const AssetsView: React.FC<Props> = ({
                   />
                 </div>
                 {editing.asset_type === 'character' && (
-                  <div>
-                    <label className="mb-1 flex items-center gap-1.5 text-gray-400">
-                      <Mic className="h-3 w-3 text-amber-400" /> 角色专属配音音色（分镜配音自动切换）
-                    </label>
-                    <select
-                      value={editing.voice_name || ''}
-                      onChange={(e) => setEditing({ ...editing, voice_name: e.target.value })}
-                      className="w-full rounded-xl border border-line bg-[#0b0e16] px-3 py-2 text-sm text-white outline-none focus:border-amber-400/60"
-                    >
-                      <option value="">跟随系统默认音色</option>
-                      {ttsVoices.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.name} — {v.desc}
-                        </option>
+                  <div className="space-y-2.5 rounded-2xl border border-line bg-white/[0.03] p-3">
+                    <input
+                      ref={voiceUploadRef}
+                      type="file"
+                      accept=".mp3,.wav,.m4a,.aac,.ogg,.flac"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0]
+                        if (!f || !editing) return
+                        try {
+                          const updated = await api.uploadAssetVoice(editing.id, f)
+                          setEditing((prev) => (prev ? { ...prev, voice_sample_url: updated.voice_sample_url } : prev))
+                          await onRefresh()
+                          onToast('干声样本上传成功！')
+                        } catch (err: any) {
+                          onToast(err.message || '上传干声失败', true)
+                        } finally {
+                          e.target.value = ''
+                        }
+                      }}
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 font-semibold text-white">
+                        <Mic className="h-3.5 w-3.5 text-amber-400" /> 角色声音工坊
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleAutoMatchVoice(editing)}
+                        className="rounded-full border border-line bg-white/[0.05] px-2.5 py-0.5 text-[11px] text-gray-200 transition hover:border-lineLight"
+                      >
+                        AI 匹配声线
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1 rounded-xl border border-line bg-white/[0.02] p-0.5 text-[11px]">
+                      {(
+                        [
+                          { id: 'preset', label: '内置声线' },
+                          { id: 'clone', label: '上传干声' },
+                          { id: 'custom', label: '自定义 ID' },
+                        ] as const
+                      ).map((tabItem) => (
+                        <button
+                          key={tabItem.id}
+                          type="button"
+                          onClick={() => setVoiceMode(tabItem.id)}
+                          className={`rounded-lg py-1 transition ${voiceMode === tabItem.id ? 'theme-pill-active' : 'theme-pill-idle'}`}
+                        >
+                          {tabItem.label}
+                        </button>
                       ))}
-                    </select>
+                    </div>
+
+                    {voiceMode === 'preset' ? (
+                      <select
+                        value={editing.voice_name || ''}
+                        onChange={(e) => setEditing({ ...editing, voice_name: e.target.value })}
+                        className="w-full rounded-xl border border-line bg-[#0b0e16] px-3 py-2 text-xs text-white outline-none"
+                      >
+                        <option value="">跟随系统默认音色</option>
+                        {ttsVoices.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.name} — {v.desc}
+                          </option>
+                        ))}
+                      </select>
+                    ) : voiceMode === 'clone' ? (
+                      <div className="space-y-2">
+                        <button
+                          type="button"
+                          onClick={() => voiceUploadRef.current?.click()}
+                          className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-lineLight bg-white/[0.02] py-2.5 text-xs text-gray-200 transition hover:bg-white/[0.06]"
+                        >
+                          <Upload className="h-3.5 w-3.5" /> {editing.voice_sample_url ? '替换干声样本（.mp3/.wav/.m4a）' : '上传角色干声样本（.mp3/.wav/.m4a）'}
+                        </button>
+                        {editing.voice_sample_url && (
+                          <audio src={editing.voice_sample_url} controls className="h-8 w-full" />
+                        )}
+                      </div>
+                    ) : (
+                      <input
+                        value={editing.voice_name || ''}
+                        onChange={(e) => setEditing({ ...editing, voice_name: e.target.value })}
+                        placeholder="输入自定义音色 ID，例如：zh-CN-YunzeNeural"
+                        className="w-full rounded-xl border border-line bg-[#0b0e16] px-3 py-2 font-mono text-xs text-white outline-none"
+                      />
+                    )}
+
+                    <div className="flex items-center gap-3 pt-0.5 text-[11px]">
+                      <span className="shrink-0 text-gray-400">语速</span>
+                      <input
+                        type="range"
+                        min={0.7}
+                        max={1.4}
+                        step={0.05}
+                        value={editing.voice_speed || 1.0}
+                        onChange={(e) => setEditing({ ...editing, voice_speed: Number(e.target.value) })}
+                        className="flex-1 accent-sky-400"
+                      />
+                      <span className="w-10 text-right font-mono font-semibold text-white">{(editing.voice_speed || 1.0).toFixed(2).replace(/0$/, '')}x</span>
+                      <button
+                        type="button"
+                        disabled={previewBusy}
+                        onClick={() => handlePreviewVoice(editing)}
+                        className="shrink-0 rounded-full border border-line bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-white transition hover:border-lineLight disabled:opacity-50"
+                      >
+                        {previewBusy ? '合成中...' : '合成试听'}
+                      </button>
+                    </div>
+                    {previewAudioUrl && <audio src={previewAudioUrl} controls autoPlay className="h-8 w-full" />}
                   </div>
                 )}
                 <div>
@@ -752,6 +887,7 @@ export const AssetsView: React.FC<Props> = ({
                           description: editing.description,
                           prompt: editing.prompt,
                           voice_name: editing.voice_name || '',
+                          voice_speed: editing.voice_speed || 1.0,
                         })
                         await onRefresh()
                         setEditing(null)
@@ -775,6 +911,7 @@ export const AssetsView: React.FC<Props> = ({
                           description: saved.description,
                           prompt: saved.prompt,
                           voice_name: saved.voice_name || '',
+                          voice_speed: saved.voice_speed || 1.0,
                         })
                         setEditing(null)
                         await handleGenerateOne(saved, {

@@ -15,6 +15,7 @@ from ..config import (
     MAX_UPLOAD_MB,
     STORAGE_DIR,
     cleanup_media_files,
+    safe_media_path,
 )
 from ..db import Asset, LibraryItem, ModelConfig, Project, Shot, get_db
 from ..ffmpeg_engine import extract_last_frame
@@ -24,6 +25,7 @@ from ..providers import (
     generate_image_with_model,
     generate_tts_with_model,
     generate_video_with_model,
+    get_media_duration,
 )
 from ..schemas import (
     AssetCreate,
@@ -37,6 +39,7 @@ from ..schemas import (
     ShotUpdate,
     StudioGenerateRequest,
     StudioLipsyncRequest,
+    TtsPreviewRequest,
 )
 from ..serializers import serialize_asset, serialize_shot
 
@@ -137,13 +140,13 @@ def _extract_history_urls(raw_json: str) -> list[str]:
     return []
 
 
-def _resolve_shot_voice(db: Session, shot: Shot) -> str:
-    """优先使用分镜指定的说话角色音色，其次取首个已绑定音色的关联角色。"""
+def _resolve_shot_voice_and_speed(db: Session, shot: Shot) -> Tuple[str, float]:
+    """优先使用分镜指定的说话角色音色与语速，其次取首个已绑定音色的关联角色。"""
     speaker_id = getattr(shot, "speaker_asset_id", 0) or 0
     if speaker_id:
         sp = db.query(Asset).filter(Asset.id == speaker_id).first()
         if sp and getattr(sp, "voice_name", ""):
-            return sp.voice_name
+            return sp.voice_name, float(getattr(sp, "voice_speed", 1.0) or 1.0)
     try:
         linked_ids = json.loads(shot.linked_asset_ids_json or "[]")
     except Exception:
@@ -158,8 +161,13 @@ def _resolve_shot_voice(db: Session, shot: Shot) -> str:
         for lid in linked_ids:
             c = by_id.get(lid)
             if c and getattr(c, "voice_name", ""):
-                return c.voice_name
-    return ""
+                return c.voice_name, float(getattr(c, "voice_speed", 1.0) or 1.0)
+    return "", 1.0
+
+
+def _resolve_shot_voice(db: Session, shot: Shot) -> str:
+    voice, _ = _resolve_shot_voice_and_speed(db, shot)
+    return voice
 
 
 def _is_url_still_referenced(db: Session, url: str) -> bool:
@@ -191,6 +199,82 @@ def _is_url_still_referenced(db: Session, url: str) -> bool:
 def list_tts_voices():
     """返回内置的免费中文拟真角色音色列表。"""
     return EDGE_TTS_VOICES
+
+
+@router.post("/tts/preview")
+async def preview_tts(payload: TtsPreviewRequest, db: Session = Depends(get_db)):
+    """实时合成角色声音试听样本（支持预设声线、自定义 Neural ID 与 0.7x~1.4x 语速）。"""
+    text = (payload.text or "").strip() or "你好，这是星幕工坊的角色声线试听。"
+    tts_cfg = _pick_model(db, "tts", payload.model_config_id)
+    try:
+        url, dur = await generate_tts_with_model(
+            text=text,
+            model_cfg=tts_cfg,
+            fallback_duration=3.0,
+            voice_override=(payload.voice_name or "").strip(),
+            speed=payload.speed or 1.0,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"试听合成失败：{exc}")
+    return {"url": url, "duration_sec": round(dur, 2)}
+
+
+@router.post("/assets/{asset_id}/upload-voice")
+async def upload_asset_voice_sample(
+    asset_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    """上传角色干声样本（.mp3/.wav/.m4a），用于音色复刻参考与在线试听。"""
+    a = db.query(Asset).filter(Asset.id == asset_id).first()
+    if not a:
+        raise HTTPException(status_code=404, detail="资产不存在")
+    url, _ = await _save_upload_file(file, "audio", "voice", ALLOWED_AUDIO_EXTS, ".wav")
+    old_url = getattr(a, "voice_sample_url", "") or ""
+    a.voice_sample_url = url
+    db.commit()
+    db.refresh(a)
+    if old_url and old_url != url:
+        _cleanup_unreferenced_urls(db, [old_url])
+    return serialize_asset(a)
+
+
+@router.post("/shots/{shot_id}/upload-audio")
+async def upload_shot_audio(
+    shot_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    """上传本地真人配音并自动测算时长，直接写入分镜音轨。"""
+    s = db.query(Shot).filter(Shot.id == shot_id).first()
+    if not s:
+        raise HTTPException(status_code=404, detail="分镜不存在")
+    url, _ = await _save_upload_file(file, "audio", "shot_aud", ALLOWED_AUDIO_EXTS, ".wav")
+    dur = get_media_duration(safe_media_path(url)) or s.duration_sec or 3.5
+    s.audio_url = url
+    s.audio_duration_sec = round(float(dur), 2)
+    s.audio_status = "done"
+    s.error_message = ""
+    db.commit()
+    db.refresh(s)
+    return serialize_shot(s)
+
+
+@router.post("/shots/{shot_id}/upload-tail-image")
+async def upload_shot_tail_image(
+    shot_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    """上传分镜尾帧参考图，用于首尾帧精准过渡。"""
+    s = db.query(Shot).filter(Shot.id == shot_id).first()
+    if not s:
+        raise HTTPException(status_code=404, detail="分镜不存在")
+    url, _ = await _save_upload_file(file, "images", "tail", ALLOWED_IMAGE_EXTS, ".png")
+    s.tail_image_url = url
+    db.commit()
+    db.refresh(s)
+    return serialize_shot(s)
 
 
 def _cleanup_unreferenced_urls(db: Session, urls: list[str]) -> None:
@@ -675,14 +759,27 @@ async def generate_shot_video(
             s.image_url = src_img
             s.image_status = "done"
 
-        # 视频提示词同样自动附加关联角色的外貌特征锚点，降低运动过程变脸风险
+        # 视频提示词自动融合六维运镜、运动强度、尾帧过渡描述、反向提示词与角色外貌锚点
         vid_prompt = payload.prompt_override or s.visual_prompt or s.dialogue or s.title
+        cam_motion = (s.camera_motion or "").strip()
+        cam_strength = int(getattr(s, "camera_strength", 5) or 5)
+        tail_url = (getattr(s, "tail_image_url", "") or "").strip()
+        neg_prompt = (getattr(s, "negative_prompt", "") or "").strip()
+        hints_prefix: list[str] = []
         linked_ids = json.loads(s.linked_asset_ids_json or "[]")
         if linked_ids:
             chars = db.query(Asset).filter(Asset.id.in_(linked_ids), Asset.asset_type == "character").all()
             hints = [f"{c.name}({(c.description or c.prompt)[:45]})" for c in chars if (c.description or c.prompt)]
             if hints:
-                vid_prompt = f"保持人物面部和服装稳定不变（{'、'.join(hints[:2])}），{vid_prompt}"
+                hints_prefix.append(f"保持人物面部和服装稳定不变（{'、'.join(hints[:2])}）")
+        if cam_motion:
+            hints_prefix.append(f"运镜方式：{cam_motion}，运动强度：{cam_strength}/10")
+        if tail_url:
+            hints_prefix.append("画面平滑过渡衔接至尾帧构图")
+        if neg_prompt:
+            hints_prefix.append(f"避免出现：{neg_prompt}")
+        if hints_prefix:
+            vid_prompt = f"{'；'.join(hints_prefix)}。{vid_prompt}"
 
         url = await generate_video_with_model(
             prompt=vid_prompt,
@@ -726,12 +823,13 @@ async def generate_shot_audio(
     s.error_message = ""
     db.commit()
     try:
-        voice_override = _resolve_shot_voice(db, s)
+        voice_override, voice_speed = _resolve_shot_voice_and_speed(db, s)
         url, dur = await generate_tts_with_model(
             text=s.dialogue or s.title,
             model_cfg=tts_cfg,
             fallback_duration=s.duration_sec or 3.5,
             voice_override=voice_override,
+            speed=voice_speed,
         )
         s.audio_url = url
         s.audio_duration_sec = round(dur, 2)

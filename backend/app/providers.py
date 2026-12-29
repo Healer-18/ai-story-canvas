@@ -1142,12 +1142,14 @@ async def generate_tts_with_model(
     model_cfg: Optional[Any],
     fallback_duration: float = 3.5,
     voice_override: str = "",
+    speed: float = 1.0,
 ) -> Tuple[str, float]:
     content = (text or "").strip()
     if not content:
         return await asyncio.to_thread(_generate_silent_audio, fallback_duration)
 
     override = (voice_override or "").strip()
+    safe_speed = max(0.7, min(1.4, float(speed or 1.0)))
 
     # 1. OpenAI 兼容语音接口
     if model_cfg and model_cfg.provider_type == "openai_compatible" and model_cfg.base_url:
@@ -1163,6 +1165,7 @@ async def generate_tts_with_model(
             "model": model_cfg.model_name or "tts-1",
             "input": content,
             "voice": voice,
+            "speed": safe_speed,
         }
         async with httpx.AsyncClient(timeout=90.0) as client:
             resp = await client.post(endpoint, json=payload, headers=headers)
@@ -1177,18 +1180,20 @@ async def generate_tts_with_model(
     if model_cfg and model_cfg.provider_type == "demo":
         return await asyncio.to_thread(_generate_silent_audio, fallback_duration)
 
-    # 3. 免费 Edge TTS 中文拟真配音（优先采用角色专属绑定音色）
+    # 3. 免费 Edge TTS 中文拟真配音（优先采用角色专属绑定音色或自定义 Neural ID + 语速调节）
     try:
         import edge_tts
 
         voice_name = "zh-CN-YunxiNeural"
-        if override.startswith("zh-"):
+        if override and (override.startswith("zh-") or "Neural" in override):
             voice_name = override
-        elif model_cfg and model_cfg.model_name and model_cfg.model_name.startswith("zh-"):
+        elif model_cfg and model_cfg.model_name and (model_cfg.model_name.startswith("zh-") or "Neural" in model_cfg.model_name):
             voice_name = model_cfg.model_name
+        pct = int(round((safe_speed - 1.0) * 100))
+        rate_str = f"{pct:+d}%"
         filename = f"aud_{uuid.uuid4().hex[:12]}.mp3"
         out_path = STORAGE_DIR / "audio" / filename
-        communicate = edge_tts.Communicate(content, voice=voice_name)
+        communicate = edge_tts.Communicate(content, voice=voice_name, rate=rate_str)
         await communicate.save(str(out_path))
         dur = get_media_duration(out_path) or fallback_duration
         return f"/media/audio/{filename}", dur

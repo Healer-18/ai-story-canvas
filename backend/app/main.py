@@ -10,11 +10,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .config import APP_VERSION, BASE_DIR, CORS_ORIGINS, FFMPEG_PATH, STORAGE_DIR
-from .db import Asset, ChatMessage, ExportJob, ModelConfig, Project, SessionLocal, Shot, WorkflowTemplate, init_db
+from .config import APP_VERSION, BASE_DIR, CORS_ORIGINS, FFMPEG_PATH, PROJECT_ROOT, STARTER_ASSETS_DIR, STORAGE_DIR
+from .db import Asset, ChatMessage, ExportJob, LibraryItem, ModelConfig, Project, SessionLocal, Shot, init_db
 from .musetalk_runner import check_musetalk_status
 from .providers import DEFAULT_STYLES
 from .routers import assets, canvas, export, library, models, projects, updater
+from .starter_pack import seed_starter_library, seed_starter_templates
 
 
 def _reset_stale_running_jobs():
@@ -252,52 +253,11 @@ def _seed_defaults():
             )
             db.commit()
 
-        if db.query(WorkflowTemplate).count() == 0:
-            db.add_all(
-                [
-                    WorkflowTemplate(
-                        name="短剧锁脸 + 四宫格选镜流水线",
-                        description="标准 AI 短剧产线：剧情提示词 → 四宫格低成本一次选镜 → 分镜首帧与动态视频，支持整组一键连跑。",
-                        category="短剧流水线",
-                        nodes_json=json.dumps(
-                            [
-                                {"key": "n1", "kind": "text", "title": "冲突剧情提示词", "badge": "文本积木", "prompt": "高对比冷暖光影，两位主角在狭窄空间激烈对峙，电影质感", "dx": 0, "dy": 0},
-                                {"key": "n2", "kind": "storyboard_grid", "title": "四宫格低价选镜", "badge": "四宫格选镜", "prompt": "从远景建立到特写反转的 4 格连续构图", "dx": 320, "dy": 0},
-                                {"key": "n3", "kind": "shot", "title": "精选正式分镜", "shot_type": "近景特写", "dialogue": "别动，把最后一张底牌亮出来！", "prompt": "电影近景特写，眼神锐利，浅景深", "dx": 660, "dy": 0},
-                            ],
-                            ensure_ascii=False,
-                        ),
-                        edges_json=json.dumps(
-                            [
-                                {"source": "n1", "target": "n2"},
-                                {"source": "n2", "target": "n3"},
-                            ],
-                            ensure_ascii=False,
-                        ),
-                    ),
-                    WorkflowTemplate(
-                        name="3D 机位控图 + 反转口播流水线",
-                        description="用 3D 导演取景器先定机位构图，再驱动角色口播首帧与图生视频，告别镜头跑偏。",
-                        category="口播爆款",
-                        nodes_json=json.dumps(
-                            [
-                                {"key": "m1", "kind": "camera3d", "title": "3D 过肩机位取景", "badge": "3D机位取景", "prompt": "仰拍微斜机位，35mm 电影焦段，主体偏右留白", "dx": 0, "dy": 0},
-                                {"key": "m2", "kind": "text", "title": "爆款钩子文案", "badge": "文本积木", "prompt": "开场 3 秒强反差抛出痛点问题，节奏明快", "dx": 0, "dy": 220},
-                                {"key": "m3", "kind": "shot", "title": "口播开场分镜", "shot_type": "中景对话", "dialogue": "你以为做短剧最贵的是算力？其实最值钱的是不换脸！", "prompt": "电影中景口播，自然布光，清晰面部特写", "dx": 340, "dy": 80},
-                            ],
-                            ensure_ascii=False,
-                        ),
-                        edges_json=json.dumps(
-                            [
-                                {"source": "m1", "target": "m3"},
-                                {"source": "m2", "target": "m3"},
-                            ],
-                            ensure_ascii=False,
-                        ),
-                    ),
-                ]
-            )
-            db.commit()
+        # 幂等补充 8 套开源预置工作流模板（绝不覆盖用户自建模板）
+        seed_starter_templates(db)
+        # 仅当公共素材库为空时自动填充 14 项开源预置素材
+        if db.query(LibraryItem).count() == 0:
+            seed_starter_library(db)
     finally:
         db.close()
 
@@ -351,6 +311,7 @@ class NoDuplicateJobs:
 app.add_middleware(NoDuplicateJobs)
 
 app.mount("/media", StaticFiles(directory=str(STORAGE_DIR)), name="media")
+app.mount("/starter-assets", StaticFiles(directory=str(STARTER_ASSETS_DIR)), name="starter-assets")
 
 app.include_router(projects.router)
 app.include_router(assets.router)
@@ -377,15 +338,50 @@ def health():
     }
 
 
+@app.get("/api/extensions/info")
+def extensions_info():
+    """返回本机路径、9 项标准 MCP 工具列表与可直接复制的 mcp_config.json。"""
+    cli_path = str((PROJECT_ROOT / ("xingmu.cmd" if os.name == "nt" else "xingmu")).resolve())
+    py_script = str((BASE_DIR / "xingmu_cli.py").resolve())
+    tools = [
+        {"name": "project_list", "desc": "列出本地全部短剧项目与基本信息"},
+        {"name": "project_detail", "desc": "读取指定项目的角色、场景、道具与分镜详情"},
+        {"name": "script_parse", "desc": "按剧本或大纲一键拆解出完整资产库与分镜"},
+        {"name": "asset_generate", "desc": "为指定角色、场景或道具生成高清定妆图"},
+        {"name": "asset_lock_views", "desc": "为角色生成正/侧/背三视图以锁定多角度一致性"},
+        {"name": "voice_synthesize", "desc": "按角色专属音色与语速实时合成配音"},
+        {"name": "canvas_grid_generate", "desc": "在画布生成四/九宫格低成本多视角选镜图"},
+        {"name": "shot_render", "desc": "生成指定分镜的首帧图或动态运镜视频"},
+        {"name": "export_mp4", "desc": "合成配音、字幕与转场并导出 MP4 成片"},
+    ]
+    mcp_config = {
+        "mcpServers": {
+            "xingmu-studio": {
+                "command": "python" if os.name == "nt" else "python3",
+                "args": [py_script, "mcp"],
+            }
+        }
+    }
+    return {
+        "version": APP_VERSION,
+        "project_root": str(PROJECT_ROOT.resolve()),
+        "cli_entry": cli_path,
+        "tools": tools,
+        "mcp_config": mcp_config,
+        "mcp_config_json": json.dumps(mcp_config, ensure_ascii=False, indent=2),
+    }
+
+
 def _build_opensource_zip_bytes() -> io.BytesIO:
-    """在内存中即时打包开箱即用的完整项目包（内置编译好的前端界面与一键启动脚本，排除个人密钥与本地素材）。"""
+    """在内存中即时打包双平台（Windows + macOS）开箱即用成品包（含预编译前端、无黑框启动器与开源预置素材）。"""
     project_root = BASE_DIR.parent if (BASE_DIR.parent / "frontend").is_dir() else BASE_DIR
     skip_dirs = {".venv", "venv", "node_modules", "__pycache__", ".git", "data"}
     keep_ext = {
         ".py", ".ts", ".tsx", ".js", ".jsx", ".css", ".html", ".json", ".md", ".txt",
-        ".bat", ".yml", ".yaml", ".toml", ".conf", ".svg", ".ico", ".png",
+        ".bat", ".cmd", ".vbs", ".ps1", ".command", ".sh",
+        ".yml", ".yaml", ".toml", ".conf", ".svg", ".ico", ".png",
     }
-    keep_names = {"Dockerfile", "LICENSE", "VERSION", ".gitignore", ".gitattributes", ".env.example"}
+    keep_names = {"Dockerfile", "LICENSE", "VERSION", ".gitignore", ".gitattributes", ".env.example", "xingmu"}
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -397,19 +393,28 @@ def _build_opensource_zip_bytes() -> io.BytesIO:
                     continue
                 if name not in keep_names and fp.suffix.lower() not in keep_ext:
                     continue
-                zf.write(fp, arcname=f"xingmu-studio/{fp.relative_to(project_root).as_posix()}")
+                arcname = f"xingmu-studio/{fp.relative_to(project_root).as_posix()}"
+                raw = fp.read_bytes()
+                if fp.suffix.lower() in (".command", ".sh") or name == "xingmu":
+                    raw = raw.replace(b"\r\n", b"\n")
+                    zi = zipfile.ZipInfo(arcname)
+                    zi.external_attr = 0o755 << 16
+                    zi.compress_type = zipfile.ZIP_DEFLATED
+                    zf.writestr(zi, raw)
+                else:
+                    zf.writestr(arcname, raw)
     buf.seek(0)
     return buf
 
 
 @app.get("/api/download/source")
 def download_source():
-    """打包下载星幕工坊开箱即用包（含已编译前端、一键启动脚本，自动排除个人密钥与本地素材）。"""
+    """打包下载星幕工坊双平台开箱即用包（含已编译前端、Win/Mac 无黑框启动器与开源预置素材）。"""
     buf = _build_opensource_zip_bytes()
     return StreamingResponse(
         buf,
         media_type="application/zip",
-        headers={"Content-Disposition": 'attachment; filename="xingmu-studio-win-ready.zip"'},
+        headers={"Content-Disposition": 'attachment; filename="xingmu-studio-win-mac-ready.zip"'},
     )
 
 

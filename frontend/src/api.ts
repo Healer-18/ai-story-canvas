@@ -2,6 +2,9 @@ import type {
   Asset,
   CanvasGroup,
   ExportJob,
+  ExtensionsInfo,
+  FreeCanvasBoard,
+  FreeCanvasState,
   LibraryItem,
   ModelConfig,
   ModelPreset,
@@ -105,6 +108,23 @@ export const api = {
   selectAssetHistory: (id: number, url: string) =>
     req<Asset>(`/api/assets/${id}/select-history`, { method: 'POST', body: JSON.stringify({ url, kind: 'image' }) }),
   listTtsVoices: () => req<TtsVoice[]>('/api/tts/voices'),
+  previewTts: (payload: { text: string; voice_name?: string; speed?: number; model_config_id?: number | null }) =>
+    req<{ url: string; duration_sec: number }>('/api/tts/preview', { method: 'POST', body: JSON.stringify(payload) }),
+  uploadAssetVoice: (id: number, file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return req<Asset>(`/api/assets/${id}/upload-voice`, { method: 'POST', body: fd })
+  },
+  uploadShotAudio: (id: number, file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return req<Shot>(`/api/shots/${id}/upload-audio`, { method: 'POST', body: fd })
+  },
+  uploadShotTailImage: (id: number, file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return req<Shot>(`/api/shots/${id}/upload-tail-image`, { method: 'POST', body: fd })
+  },
 
   // 分镜
   createShot: (projectId: number, payload: Partial<Shot>) =>
@@ -244,6 +264,11 @@ export const api = {
   deleteWorkflowTemplate: (id: number) => req<{ ok: boolean }>(`/api/canvas/templates/${id}`, { method: 'DELETE' }),
   applyWorkflowTemplate: (projectId: number, templateId: number) =>
     req<{ ok: boolean; group_id: string; created_count: number }>(`/api/projects/${projectId}/canvas/templates/${templateId}/apply`, { method: 'POST' }),
+  getFreeCanvas: (projectId: number) => req<FreeCanvasState>(`/api/projects/${projectId}/canvas/free`),
+  saveFreeCanvas: (projectId: number, payload: { active_board_id: string; boards: FreeCanvasBoard[] }) =>
+    req<{ ok: boolean } & FreeCanvasState>(`/api/projects/${projectId}/canvas/free`, { method: 'PUT', body: JSON.stringify(payload) }),
+  writebackCanvasToShot: (projectId: number, payload: { source_node_id: string; target_shot_id: number; slot: 'image' | 'tail' | 'video' }) =>
+    req<{ ok: boolean; slot: string; shot: Shot }>(`/api/projects/${projectId}/canvas/writeback-shot`, { method: 'POST', body: JSON.stringify(payload) }),
 
   // 一键成片导出
   createExport: (
@@ -286,11 +311,16 @@ export const api = {
     return req<LibraryItem>(`/api/library/${itemId}/upload-image`, { method: 'POST', body: fd })
   },
   deleteLibraryItem: (itemId: number) => req<{ ok: boolean }>(`/api/library/${itemId}`, { method: 'DELETE' }),
+  seedStarterPack: () =>
+    req<{ ok: boolean; added_library: number; added_templates: number; total_library: number }>('/api/library/seed-starter', { method: 'POST' }),
 
-  // 健康检查与纯覆盖自动更新
+  // 健康检查、扩展中心与纯覆盖自动更新
   health: () => req<{ status: string; version?: string; ffmpeg?: string }>('/api/health'),
+  getExtensionsInfo: () => req<ExtensionsInfo>('/api/extensions/info'),
   checkUpdate: (force = false) => req<UpdateCheckInfo>(`/api/updater/check${force ? '?force=true' : ''}`),
   getUpdaterStatus: () => req<UpdateStatusInfo>('/api/updater/status'),
+  setUpdaterPrefs: (auto_update: boolean) =>
+    req<{ ok: boolean; auto_update: boolean }>('/api/updater/prefs', { method: 'POST', body: JSON.stringify({ auto_update }) }),
   applyUpdate: (download_url?: string) =>
     req<UpdateApplyResult>('/api/updater/apply', {
       method: 'POST',

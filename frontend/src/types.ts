@@ -20,7 +20,7 @@ export interface Project {
   updated_at: string
 }
 
-export type AppTheme = 'aurora' | 'noir-gold' | 'daylight'
+export type AppTheme = 'obsidian' | 'noir-gold' | 'jade' | 'paper' | 'glacier'
 
 export type AssetType =
   | 'character'
@@ -80,6 +80,8 @@ export interface Asset {
   turnaround_url?: string
   image_history?: HistoryEntry[]
   voice_name?: string
+  voice_speed?: number
+  voice_sample_url?: string
   media_url: string
   status: 'idle' | 'pending' | 'running' | 'done' | 'failed'
   error_message: string
@@ -98,9 +100,12 @@ export interface Shot {
   dialogue: string
   visual_prompt: string
   camera_motion: string
+  camera_strength?: number
+  negative_prompt?: string
   linked_asset_ids: number[]
   speaker_asset_id?: number
   image_url: string
+  tail_image_url?: string
   image_history?: HistoryEntry[]
   image_status: 'idle' | 'running' | 'done' | 'failed'
   video_url: string
@@ -191,6 +196,7 @@ export interface UpdateCheckInfo {
   current_version: string
   latest_version: string
   has_update: boolean
+  auto_update?: boolean
   release_name: string
   release_notes: string
   release_url: string
@@ -205,8 +211,30 @@ export interface UpdateCheckInfo {
 export interface UpdateStatusInfo {
   current_version: string
   update_repo: string
+  auto_update?: boolean
   protected_data: string[]
   backups: { name: string; size_kb: number }[]
+}
+
+export interface FreeCanvasBoard {
+  id: string
+  name: string
+  nodes: any[]
+  edges: any[]
+}
+
+export interface FreeCanvasState {
+  active_board_id: string
+  boards: FreeCanvasBoard[]
+}
+
+export interface ExtensionsInfo {
+  version: string
+  project_root: string
+  cli_entry: string
+  tools: { name: string; desc: string }[]
+  mcp_config: Record<string, any>
+  mcp_config_json: string
 }
 
 export interface UpdateApplyResult {
@@ -222,4 +250,6 @@ export interface UpdateApplyResult {
   message: string
 }
 
-export type ActiveView = 'assets' | 'library' | 'canvas' | 'storyboard' | 'studio' | 'editor'
+export type ActiveView = 'home' | 'assets' | 'library' | 'canvas' | 'storyboard' | 'studio' | 'editor' | 'extensions'
+
+export type CanvasLaunchIntent = null | 'grid4' | 'camera3d' | 'templates'
