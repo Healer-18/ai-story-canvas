@@ -80,11 +80,11 @@ const StudioNode: React.FC<NodeProps> = ({ data, selected }) => {
 
   return (
     <div
-      className={`w-[272px] overflow-hidden rounded-2xl border bg-[#0e111b]/95 shadow-[0_18px_40px_rgba(0,0,0,0.65)] backdrop-blur-xl transition-all ${style.border} ${
-        selected ? 'ring-2 ring-sky-400 shadow-[0_0_32px_rgba(56,189,248,0.35)]' : ''
+      className={`w-[272px] overflow-hidden rounded-2xl border bg-[#0e111b]/95 shadow-[0_14px_32px_rgba(0,0,0,0.55)] backdrop-blur-xl transition-all ${style.border} ${
+        selected ? 'ring-2 ring-sky-400/80 shadow-[0_0_24px_rgba(56,189,248,0.22)]' : ''
       }`}
     >
-      <div className={`h-1.5 w-full bg-gradient-to-r ${style.bar}`} />
+      <div className={`h-[2px] w-full bg-gradient-to-r ${style.bar}`} />
       <Handle type="target" position={Position.Left} className="!h-3 !w-3 !border-2 !border-[#080a10] !bg-teal-400" />
 
       <div className="flex items-center justify-between border-b border-line px-3 py-2">

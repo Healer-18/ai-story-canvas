@@ -241,28 +241,26 @@ export const AssetsView: React.FC<Props> = ({
         }}
       />
 
-      {/* 顶部影院级资产概览 Hero 面板 */}
-      <div className="px-6 pb-4 pt-5">
-        <div className="glass-card relative overflow-hidden rounded-3xl p-5">
-          <div className="pointer-events-none absolute -right-12 -top-16 h-48 w-64 rounded-full bg-gradient-to-br from-teal-500/20 via-sky-500/15 to-violet-500/20 blur-3xl" />
-
+        {/* 顶部极简大气资产概览区 */}
+      <div className="px-7 pb-4 pt-6">
+        <div className="glass-card relative overflow-hidden rounded-2xl p-6">
           <div className="relative flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0">
               <div className="flex items-center gap-3">
-                <h1 className="text-xl font-bold tracking-tight text-white">剧组资产库</h1>
-                <span className="rounded-full border border-teal-400/30 bg-teal-500/10 px-2.5 py-0.5 text-[11px] font-medium text-teal-200 tabular-nums">
-                  完成度 {progressPct}% · {readyCoreCount}/{coreAssets.length}
+                <h1 className="text-xl font-semibold tracking-tight text-white">剧组资产库</h1>
+                <span className="rounded-full border border-line bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-gray-300 tabular-nums">
+                  {readyCoreCount}/{coreAssets.length} · {progressPct}%
                 </span>
               </div>
-              <p className="mt-1 text-xs text-gray-400">
+              <p className="mt-1.5 text-xs text-gray-400">
                 自动提炼角色定妆、场景空镜与关键道具，统一锁定画风并实时联动无限画布
               </p>
 
-              {/* 渐变资产完成度进度条 */}
-              <div className="mt-3 flex items-center gap-3">
-                <div className="h-1.5 w-48 overflow-hidden rounded-full bg-white/[0.08]">
+              {/* 极简完成度细进度条 */}
+              <div className="mt-3.5 flex items-center gap-3.5">
+                <div className="h-1 w-44 overflow-hidden rounded-full bg-white/[0.08]">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-teal-400 via-sky-400 to-violet-400 transition-all duration-500"
+                    className="h-full rounded-full bg-gradient-to-r from-teal-400 via-sky-400 to-indigo-400 transition-all duration-500"
                     style={{ width: `${progressPct}%` }}
                   />
                 </div>
@@ -286,7 +284,7 @@ export const AssetsView: React.FC<Props> = ({
               </button>
               <button
                 onClick={() => onSwitchView('storyboard')}
-                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white/[0.05] px-4 py-2 text-xs font-medium text-gray-100 transition hover:border-lineLight hover:bg-white/[0.1]"
+                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white/[0.04] px-4 py-2 text-xs font-medium text-gray-100 transition hover:border-lineLight hover:bg-white/[0.09]"
               >
                 进入分镜板 <ArrowRight className="h-3.5 w-3.5" />
               </button>
@@ -296,7 +294,7 @@ export const AssetsView: React.FC<Props> = ({
       </div>
 
       {/* 精简工具筛选条 */}
-      <div className="mx-6 mb-4 flex flex-wrap items-center justify-between gap-2">
+      <div className="mx-7 mb-4 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1 rounded-full border border-line bg-[#0d1018]/80 p-1">
           <button
             onClick={() => setTab('all')}
@@ -356,7 +354,7 @@ export const AssetsView: React.FC<Props> = ({
       </div>
 
       {/* 电影选角画册风格卡片流 */}
-      <div className="flex-1 space-y-7 overflow-y-auto px-6 pb-10">
+      <div className="flex-1 space-y-7 overflow-y-auto px-7 pb-10">
         {grouped.length === 0 ? (
           <div className="glass-card flex h-72 flex-col items-center justify-center rounded-3xl border-dashed text-gray-400">
             <ImageIcon className="mb-3 h-10 w-10 text-gray-600" />
@@ -388,7 +386,7 @@ export const AssetsView: React.FC<Props> = ({
                   return (
                     <div
                       key={a.id}
-                      className={`glass-card group relative flex flex-col overflow-hidden rounded-2xl transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_20px_44px_-16px_rgba(56,189,248,0.22)] ${
+                      className={`glass-card group relative flex flex-col overflow-hidden rounded-2xl transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_16px_32px_-16px_rgba(0,0,0,0.65)] ${
                         isWide ? 'sm:col-span-2' : ''
                       }`}
                     >

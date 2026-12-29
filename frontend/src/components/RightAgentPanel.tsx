@@ -149,7 +149,7 @@ export const RightAgentPanel: React.FC<Props> = ({ project, messages, models, on
           if (m.role === 'user') {
             return (
               <div key={m.id} className="flex justify-end">
-                <div className="max-w-[88%] break-words [overflow-wrap:anywhere] rounded-2xl rounded-tr-sm border border-sky-400/25 bg-gradient-to-br from-teal-500/20 via-sky-500/20 to-violet-500/20 px-3.5 py-2 text-white">
+                <div className="max-w-[88%] break-words [overflow-wrap:anywhere] rounded-2xl rounded-tr-sm border border-lineLight bg-white/[0.08] px-3.5 py-2 text-white">
                   {m.content}
                 </div>
               </div>
@@ -171,7 +171,7 @@ export const RightAgentPanel: React.FC<Props> = ({ project, messages, models, on
                         onClick={() => setSelectedStyle(opt.name)}
                         className={`w-full overflow-hidden rounded-2xl border p-2.5 text-left transition-all ${
                           active
-                            ? 'border-sky-400/70 bg-sky-500/12 shadow-[0_0_24px_rgba(56,189,248,0.14)]'
+                            ? 'border-lineLight bg-white/[0.08]'
                             : 'border-line bg-[#0d1018] hover:border-lineLight'
                         }`}
                       >

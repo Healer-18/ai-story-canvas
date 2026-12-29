@@ -31,45 +31,24 @@ import { StudioView } from './components/StudioView'
 import { UpdateModal } from './components/UpdateModal'
 import type { ActiveView, AppTheme, LibraryItem, ModelConfig, ModelPreset, Project, ProjectDetail, UpdateCheckInfo } from './types'
 
-const BrandLogoStarCurtain: React.FC<{ className?: string }> = ({ className = 'h-9 w-9' }) => (
-  <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" className={className}>
+const BrandLogoXM: React.FC<{ className?: string }> = ({ className = 'h-9 w-9' }) => (
+  <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" className={className}>
     <defs>
-      <linearGradient id="xm-bg" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
-        <stop stopColor="#0E1528" />
-        <stop offset="1" stopColor="#070A13" />
+      <linearGradient id="xm5-app-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#111827" />
+        <stop offset="1" stopColor="#090D16" />
       </linearGradient>
-      <linearGradient id="xm-grad" x1="2" y1="2" x2="38" y2="38" gradientUnits="userSpaceOnUse">
-        <stop stopColor="#2DD4BF" />
-        <stop offset="0.5" stopColor="#38BDF8" />
-        <stop offset="1" stopColor="#A855F7" />
-      </linearGradient>
-      <radialGradient id="xm-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(20 20) rotate(45) scale(15)">
-        <stop stopColor="#38BDF8" stopOpacity="0.42" />
-        <stop offset="0.6" stopColor="#A855F7" stopOpacity="0.16" />
-        <stop offset="1" stopColor="#070A13" stopOpacity="0" />
-      </radialGradient>
-      <linearGradient id="xm-star" x1="12" y1="10" x2="28" y2="30" gradientUnits="userSpaceOnUse">
-        <stop stopColor="#FFFFFF" />
-        <stop offset="0.55" stopColor="#E0F2FE" />
-        <stop offset="1" stopColor="#5EEAD4" />
+      <linearGradient id="xm5-app-g" x1="10" y1="16" x2="54" y2="48" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#5EEAD4" />
+        <stop offset="0.48" stopColor="#38BDF8" />
+        <stop offset="1" stopColor="#818CF8" />
       </linearGradient>
     </defs>
-    {/* 深空圆角底板与极光描边 */}
-    <rect width="40" height="40" rx="11" fill="url(#xm-bg)" />
-    <circle cx="20" cy="20" r="15" fill="url(#xm-glow)" />
-    <rect x="0.85" y="0.85" width="38.3" height="38.3" rx="10.15" stroke="url(#xm-grad)" strokeOpacity="0.82" strokeWidth="1.5" />
-    {/* 电影宽银幕取景框（幕） */}
-    <rect x="6.5" y="10.6" width="27" height="18.8" rx="4.5" fill="#0B1120" fillOpacity="0.55" stroke="url(#xm-grad)" strokeWidth="1.65" />
-    {/* 柔和极光星轨 */}
-    <path d="M9.6 25.4C13.8 20.2 21.8 16.2 30.2 14.6" stroke="url(#xm-grad)" strokeWidth="1.35" strokeLinecap="round" strokeOpacity="0.7" />
-    {/* 破框璀璨四角星芒（星） */}
-    <path
-      d="M20 8.8C20.7 15.2 24.8 19.3 31.2 20C24.8 20.7 20.7 24.8 20 31.2C19.3 24.8 15.2 20.7 8.8 20C15.2 19.3 19.3 15.2 20 8.8Z"
-      fill="url(#xm-star)"
-    />
-    {/* 伴星与星尘点缀 */}
-    <path d="M28.6 12.2L29.2 13.8L30.8 14.4L29.2 15L28.6 16.6L28 15L26.4 14.4L28 13.8L28.6 12.2Z" fill="#FDE68A" />
-    <circle cx="11.6" cy="25.2" r="1.2" fill="#C084FC" />
+    <rect width="64" height="64" rx="16" fill="url(#xm5-app-bg)" />
+    <rect x="1.5" y="1.5" width="61" height="61" rx="14.5" stroke="url(#xm5-app-g)" strokeOpacity="0.65" strokeWidth="1.8" />
+    <path d="M13 43L23.5 21L32 36L40.5 21L51 43" stroke="url(#xm5-app-g)" strokeWidth="5.2" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M13 21L23.5 43" stroke="#FFFFFF" strokeOpacity="0.92" strokeWidth="4.4" strokeLinecap="round" />
+    <path d="M49 12L50.5 16L54.5 17.5L50.5 19L49 23L47.5 19L43.5 17.5L47.5 16L49 12Z" fill="#FDE68A" />
   </svg>
 )
 
@@ -247,25 +226,25 @@ export function App() {
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-canvas text-gray-100">
-      {/* 左侧专业创作工具栏（电影工作室风格纤细导航轨） */}
-      <aside className="glass-panel z-30 flex w-[74px] shrink-0 flex-col items-center justify-between border-r border-line py-3.5">
+      {/* 左侧极简专业导航轨 */}
+      <aside className="glass-panel z-30 flex w-[76px] shrink-0 flex-col items-center justify-between border-r border-line py-4">
         <div className="flex flex-col items-center gap-5">
-          {/* 专属极光流带 Y 品牌图标与名称 */}
+          {/* 方案 5 · 徽章 XM 专属标志 */}
           <button
             onClick={() => setView('assets')}
             title="星幕工坊 · AI 短剧创作工作台"
-            className="group relative flex flex-col items-center gap-1 transition hover:scale-105"
+            className="group relative flex flex-col items-center gap-1.5 transition hover:scale-[1.03]"
           >
-            <BrandLogoStarCurtain className="h-10 w-10 shadow-glow" />
-            <span className="bg-gradient-to-r from-teal-200 via-sky-200 to-violet-200 bg-clip-text text-[10px] font-bold tracking-wider text-transparent">
+            <BrandLogoXM className="h-10 w-10 rounded-xl shadow-[0_8px_22px_-8px_rgba(56,189,248,0.45)]" />
+            <span className="text-[10px] font-semibold tracking-widest text-gray-200">
               星幕工坊
             </span>
           </button>
 
           <div className="h-px w-8 bg-line" />
 
-          {/* 五大核心工作区竖向图标导航 */}
-          <nav className="flex flex-col items-center gap-2">
+          {/* 核心工作区竖向图标导航（克制缎面高亮） */}
+          <nav className="flex flex-col items-center gap-1.5">
             {navItems.map((item) => {
               const Icon = item.icon
               const active = view === item.id
@@ -273,28 +252,28 @@ export function App() {
                 <button
                   key={item.id}
                   onClick={() => setView(item.id)}
-                  className={`group relative flex w-14 flex-col items-center gap-1 rounded-2xl py-2 transition-all ${
+                  className={`group relative flex w-14 flex-col items-center gap-1 rounded-xl py-2 transition-all ${
                     active
-                      ? 'bg-gradient-to-b from-sky-500/20 via-blue-500/15 to-violet-500/15 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] ring-1 ring-sky-400/35'
-                      : 'text-gray-400 hover:bg-white/[0.05] hover:text-gray-100'
+                      ? 'bg-white/[0.08] text-white ring-1 ring-lineLight'
+                      : 'text-gray-400 hover:bg-white/[0.04] hover:text-gray-100'
                   }`}
                 >
                   {active && (
-                    <span className="absolute -left-[9px] top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-gradient-to-b from-teal-400 via-sky-400 to-violet-400 shadow-glow" />
+                    <span className="absolute -left-[10px] top-1/2 h-5 w-[2px] -translate-y-1/2 rounded-r-full bg-sky-400" />
                   )}
                   <div className="relative">
-                    <Icon className={`h-[18px] w-[18px] transition ${active ? 'text-sky-300' : 'group-hover:text-white'}`} />
+                    <Icon className={`h-[18px] w-[18px] transition ${active ? 'text-white' : 'group-hover:text-white'}`} />
                     {item.count != null && item.count > 0 && (
                       <span
                         className={`absolute -right-2.5 -top-1.5 rounded-full px-1 text-[9px] font-semibold tabular-nums leading-4 ${
-                          active ? 'bg-sky-400 text-black' : 'bg-white/15 text-gray-200'
+                          active ? 'bg-white text-black' : 'bg-white/15 text-gray-200'
                         }`}
                       >
                         {item.count}
                       </span>
                     )}
                   </div>
-                  <span className={`text-[10px] tracking-wide ${active ? 'font-semibold text-white' : 'text-gray-500 group-hover:text-gray-300'}`}>
+                  <span className={`text-[10px] tracking-wide ${active ? 'font-medium text-white' : 'text-gray-500 group-hover:text-gray-300'}`}>
                     {item.label}
                   </span>
                 </button>
@@ -319,7 +298,7 @@ export function App() {
           </button>
           <button
             onClick={() => setUpdateOpen(true)}
-            title={updateInfo?.has_update ? `发现新版本 v${updateInfo.latest_version}（点击无损覆盖更新）` : `检查软件更新（当前 v${updateInfo?.current_version || '2.1.0'}）`}
+            title={updateInfo?.has_update ? `发现新版本 v${updateInfo.latest_version}（点击无损覆盖更新）` : `检查软件更新（当前 v${updateInfo?.current_version || '2.2.0'}）`}
             className={`relative flex h-10 w-10 items-center justify-center rounded-2xl border transition ${
               updateInfo?.has_update
                 ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
@@ -348,7 +327,7 @@ export function App() {
       {/* 右侧主区域（极简通透顶栏 + 工作台主体 + 右侧 AI 助手） */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* 极简通透顶栏 */}
-        <header className="glass-panel z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-line px-6">
+        <header className="glass-panel z-20 flex h-[60px] shrink-0 items-center justify-between gap-4 border-b border-line px-7">
           {/* 左侧：项目切换与画风状态 */}
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex items-center gap-1 rounded-xl border border-line bg-white/[0.03] p-1">
@@ -425,7 +404,7 @@ export function App() {
                   onClick={() => setTheme(t.id)}
                   className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] transition ${
                     theme === t.id
-                      ? 'bg-sky-500/20 font-semibold text-white ring-1 ring-sky-400/45'
+                      ? 'bg-white/[0.12] font-semibold text-white ring-1 ring-lineLight'
                       : 'text-gray-400 hover:text-white'
                   }`}
                 >
@@ -436,17 +415,17 @@ export function App() {
             </div>
             <button
               onClick={() => setModelsOpen(true)}
-              className="inline-flex items-center gap-2 rounded-full border border-sky-400/30 bg-gradient-to-r from-teal-500/15 via-sky-500/15 to-violet-500/15 px-3.5 py-1.5 font-medium text-sky-100 transition hover:border-sky-300/50 hover:brightness-110"
+              className="inline-flex items-center gap-2 rounded-full border border-line bg-white/[0.04] px-3.5 py-1.5 font-medium text-gray-100 transition hover:border-lineLight hover:bg-white/[0.09]"
             >
-              <Cpu className="h-3.5 w-3.5 text-sky-300" />
+              <Cpu className="h-3.5 w-3.5 text-gray-300" />
               <span>模型配置</span>
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                  isDemoAll ? 'bg-amber-400/20 text-amber-200' : 'bg-emerald-400/20 text-emerald-200'
+                className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                  isDemoAll ? 'bg-amber-400/15 text-amber-200' : 'bg-emerald-400/15 text-emerald-200'
                 }`}
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${isDemoAll ? 'bg-amber-300' : 'bg-emerald-400'}`} />
-                {isDemoAll ? '演示模式' : '真实模型'}
+                {isDemoAll ? '演示' : '真实'}
               </span>
             </button>
             <button
