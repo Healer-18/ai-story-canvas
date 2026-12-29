@@ -35,6 +35,12 @@ async def create_export(
     if not shots:
         raise HTTPException(status_code=400, detail="当前项目没有分镜，请先拆解提词器文案")
 
+    if payload.shot_ids:
+        picked_ids = {int(i) for i in payload.shot_ids}
+        shots = [s for s in shots if s.id in picked_ids]
+        if not shots:
+            raise HTTPException(status_code=400, detail="选中的分镜不存在，请重新选择")
+
     job = ExportJob(
         project_id=p.id,
         status="running",
@@ -60,6 +66,8 @@ async def create_export(
             payload.subtitle_style or "classic_white",
             payload.subtitle_position or "bottom",
             payload.subtitle_font_size or 22,
+            bool(payload.keep_original_audio),
+            float(payload.original_audio_volume or 0.25),
         )
         job.status = "done"
         job.output_url = out_url

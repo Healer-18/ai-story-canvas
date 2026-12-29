@@ -35,6 +35,7 @@ import {
   Sparkles,
   SwitchCamera,
   Trash2,
+  Undo2,
   Upload,
   User,
   X,
@@ -231,6 +232,10 @@ const CanvasInner: React.FC<Props> = ({
   const [quickPlotDialogue, setQuickPlotDialogue] = useState('')
   const [quickPlotVisual, setQuickPlotVisual] = useState('')
   const [quickPlotAutoGen, setQuickPlotAutoGen] = useState(true)
+  const [tailModalOpen, setTailModalOpen] = useState(false)
+  const [tailCount, setTailCount] = useState<1 | 2 | 3>(2)
+  const [tailPrompt, setTailPrompt] = useState('')
+  const [tailAutoVideo, setTailAutoVideo] = useState(true)
   const [busy, setBusy] = useState(false)
   const [draggingFile, setDraggingFile] = useState(false)
   const [director3DOpen, setDirector3DOpen] = useState(false)
@@ -787,6 +792,84 @@ const CanvasInner: React.FC<Props> = ({
     }
   }
 
+  const selectedShotIds = Array.from(
+    new Set(
+      nodes
+        .filter((n) => n.selected && typeof n.id === 'string' && (n.id.startsWith('shot-img-') || n.id.startsWith('shot-vid-')) && n.data?.entityId)
+        .map((n) => Number(n.data.entityId)),
+    ),
+  )
+
+  const handleExportSelectedShots = async () => {
+    if (!selectedShotIds.length) return
+    setBusy(true)
+    try {
+      const job = await api.createExport(projectId, {
+        resolution: '1080x1920',
+        burn_subtitles: true,
+        transition: 'fade',
+        bgm_volume: 0.18,
+        shot_ids: selectedShotIds,
+      })
+      await onRefresh()
+      onToast(`已合成选中的 ${selectedShotIds.length} 段成片（${job.duration_sec}s）！`)
+      onSwitchView('editor')
+    } catch (err: any) {
+      onToast(err.message || '选段合成失败', true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleRestoreSnapshot = async () => {
+    try {
+      const snaps = await api.listCanvasSnapshots(projectId)
+      if (!snaps.length) {
+        onToast('当前没有可撤回的画布快照')
+        return
+      }
+      const latest = snaps[0]
+      if (!window.confirm(`要恢复到 ${latest.created_at}「${latest.reason}」的画布状态吗？`)) return
+      setBusy(true)
+      const res = await api.restoreCanvasSnapshot(projectId, latest.id)
+      setSelectedNode(null)
+      await onRefresh()
+      if (canvasMode === 'free') {
+        await loadFreeBoards()
+      } else {
+        await loadGraph()
+      }
+      onToast(`已恢复到「${res.restored_reason}」（找回 ${res.restored_assets} 个节点 / ${res.restored_shots} 个分镜）`)
+    } catch (err: any) {
+      onToast(err.message || '恢复画布失败', true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleConfirmContinueTail = async () => {
+    if (!selectedNode) return
+    setBusy(true)
+    try {
+      const res = await api.continueCanvasTail(projectId, {
+        source_node_id: selectedNode.id,
+        count: tailCount,
+        prompt: tailPrompt.trim(),
+        model_config_id: nodeModelId ? Number(nodeModelId) : null,
+        auto_video: tailAutoVideo,
+      })
+      setTailModalOpen(false)
+      setTailPrompt('')
+      await onRefresh()
+      await loadGraph()
+      onToast(`尾帧连续续拍完成，已串联新增 ${res.created_count} 段分镜！`)
+    } catch (err: any) {
+      onToast(err.message || '尾帧续拍失败', true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const handleResetLayout = async () => {
     try {
       await api.resetCanvasLayout(projectId)
@@ -1303,6 +1386,14 @@ const CanvasInner: React.FC<Props> = ({
           <FolderKanban className="h-3 w-3" /> 模板库
         </button>
         <button
+          onClick={handleRestoreSnapshot}
+          disabled={busy}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs text-gray-300 transition hover:bg-white/[0.08] hover:text-white disabled:opacity-50"
+          title="误删节点或改乱布局时，一键恢复上一次自动留底的画布"
+        >
+          <Undo2 className="h-3 w-3" /> 撤回
+        </button>
+        <button
           onClick={handleResetLayout}
           className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs text-gray-300 transition hover:bg-white/[0.08] hover:text-white"
         >
@@ -1315,6 +1406,16 @@ const CanvasInner: React.FC<Props> = ({
         >
           <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
         </button>
+        {selectedShotIds.length > 0 && (
+          <button
+            disabled={busy}
+            onClick={() => void handleExportSelectedShots()}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/50 bg-emerald-500/20 px-3 py-1 text-[11px] font-semibold text-emerald-200 transition hover:bg-emerald-500/30 disabled:opacity-50"
+            title="只把你按 Shift 选中的这几段分镜合成一条 MP4"
+          >
+            <Film className="h-3 w-3" /> 合成选中 {selectedShotIds.length} 段
+          </button>
+        )}
         <button
           onClick={() => onSwitchView('editor')}
           className="btn-aurora shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold"
@@ -1454,6 +1555,18 @@ const CanvasInner: React.FC<Props> = ({
                       <SwitchCamera className="h-3 w-3" /> 反打
                     </button>
                   </div>
+                  {['shot_image', 'shot_video', 'image', 'video'].includes(selectedNode.data.kind) && (
+                    <button
+                      disabled={busy}
+                      onClick={() => {
+                        setTailPrompt(quickPrompt.trim() || '')
+                        setTailModalOpen(true)
+                      }}
+                      className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/12 py-1.5 text-[11px] font-medium text-emerald-200 transition hover:bg-emerald-500/20 disabled:opacity-50"
+                    >
+                      <Film className="h-3 w-3" /> 尾帧接着往下拍（续 1～3 段）
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -1682,6 +1795,90 @@ const CanvasInner: React.FC<Props> = ({
               )}
             </>
           )}
+        </div>
+      )}
+
+      {/* 尾帧连续续拍弹窗 */}
+      {tailModalOpen && selectedNode && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
+          onClick={() => !busy && setTailModalOpen(false)}
+        >
+          <div
+            className="glass-card w-full max-w-md animate-modalIn rounded-3xl p-5 shadow-2xl text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between border-b border-line pb-3">
+              <div className="flex items-center gap-2">
+                <Film className="h-4 w-4 text-emerald-400" />
+                <span className="text-sm font-semibold text-white">尾帧一键接着往下拍</span>
+              </div>
+              <button
+                disabled={busy}
+                onClick={() => setTailModalOpen(false)}
+                className="rounded-lg p-1 text-gray-400 hover:bg-white/[0.08] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <div className="mb-1.5 text-[11px] text-gray-400">从「{selectedNode.data.title}」最后一帧开始续拍几段？</div>
+                <div className="grid grid-cols-3 gap-2">
+                  {([1, 2, 3] as const).map((cnt) => (
+                    <button
+                      key={cnt}
+                      type="button"
+                      onClick={() => setTailCount(cnt)}
+                      className={`rounded-xl border py-2 font-semibold transition ${
+                        tailCount === cnt ? 'theme-pill-active border-transparent' : 'border-line bg-white/[0.03] text-gray-300'
+                      }`}
+                    >
+                      续拍 {cnt} 段
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-gray-400">接下来发生什么剧情？（可不填，默认自然延续）</label>
+                <textarea
+                  rows={3}
+                  value={tailPrompt}
+                  onChange={(e) => setTailPrompt(e.target.value)}
+                  placeholder="例如：主角转身推开仓库大门，逆光中看到支援人员赶到..."
+                  className="w-full rounded-xl border border-line bg-[#0b0e16] p-2.5 text-xs leading-relaxed text-white outline-none focus:border-sky-400/60"
+                />
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 text-[11px] text-gray-300">
+                <input
+                  type="checkbox"
+                  checked={tailAutoVideo}
+                  onChange={(e) => setTailAutoVideo(e.target.checked)}
+                  className="rounded border-line"
+                />
+                同时直接生成每段动态视频（取消则先落分镜首帧）
+              </label>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setTailModalOpen(false)}
+                  className="rounded-xl border border-line px-4 py-2 text-gray-300 hover:border-lineLight hover:text-white disabled:opacity-50"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleConfirmContinueTail()}
+                  className="btn-aurora inline-flex items-center gap-1.5 rounded-xl px-4 py-2 font-semibold disabled:opacity-50"
+                >
+                  {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5 fill-current" />}
+                  {busy ? '正在续拍...' : `开始续拍 ${tailCount} 段`}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

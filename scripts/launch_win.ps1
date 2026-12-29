@@ -1,7 +1,7 @@
 ﻿param(
   [string]$Root = (Split-Path -Parent $PSScriptRoot),
   [int]$Port = 8000,
-  [string]$Version = "3.3.0"
+  [string]$Version = "3.4.0"
 )
 
 $ErrorActionPreference = "SilentlyContinue"

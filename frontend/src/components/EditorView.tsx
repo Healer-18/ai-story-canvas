@@ -38,6 +38,9 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
   const [subtitleFontSize, setSubtitleFontSize] = useState(22)
   const [transition, setTransition] = useState<'none' | 'fade'>('fade')
   const [bgmVolume, setBgmVolume] = useState(0.18)
+  const [keepOrigAudio, setKeepOrigAudio] = useState(false)
+  const [origAudioVolume, setOrigAudioVolume] = useState(0.25)
+  const [selectedShotIds, setSelectedShotIds] = useState<number[]>(() => shots.map((s) => s.id))
   const [busy, setBusy] = useState(false)
   const [activeExport, setActiveExport] = useState<ExportJob | null>(exportsList[0] || null)
   const [showLog, setShowLog] = useState(false)
@@ -50,6 +53,20 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
   }, [project.id, project.aspect_ratio])
 
   useEffect(() => {
+    setSelectedShotIds((prev) => {
+      const validIds = new Set(shots.map((s) => s.id))
+      const kept = prev.filter((id) => validIds.has(id))
+      return kept.length > 0 ? kept : shots.map((s) => s.id)
+    })
+  }, [project.id, shots.length])
+
+  const allSelected = shots.length > 0 && selectedShotIds.length === shots.length
+  const selectedShots = shots.filter((s) => selectedShotIds.includes(s.id))
+  const toggleShotPick = (id: number) => {
+    setSelectedShotIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
+  useEffect(() => {
     if (!activeExport && exportsList.length > 0) {
       setActiveExport(exportsList[0])
     } else if (activeExport) {
@@ -59,10 +76,17 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
     }
   }, [exportsList])
 
-  const totalDur = shots.reduce((acc, s) => acc + (s.audio_duration_sec > 0 ? s.audio_duration_sec : s.duration_sec || 4), 0)
+  const totalDur = (selectedShots.length ? selectedShots : shots).reduce(
+    (acc, s) => acc + (s.audio_duration_sec > 0 ? s.audio_duration_sec : s.duration_sec || 4),
+    0,
+  )
   const ticks = Array.from({ length: Math.max(4, Math.ceil(totalDur / 4) + 1) }, (_, i) => i * 4)
 
   const handleExport = async () => {
+    if (selectedShots.length === 0) {
+      onToast('请至少勾选一个要合成的分镜', true)
+      return
+    }
     setBusy(true)
     try {
       const job = await api.createExport(project.id, {
@@ -73,10 +97,17 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
         subtitle_font_size: subtitleFontSize,
         transition,
         bgm_volume: bgmVolume,
+        shot_ids: allSelected ? undefined : selectedShotIds,
+        keep_original_audio: keepOrigAudio,
+        original_audio_volume: origAudioVolume,
       })
       setActiveExport(job)
       await onRefresh()
-      onToast(`成片导出成功！总时长 ${job.duration_sec}s`)
+      onToast(
+        allSelected
+          ? `成片导出成功！总时长 ${job.duration_sec}s`
+          : `已只合成选中的 ${selectedShots.length} 段！总时长 ${job.duration_sec}s`,
+      )
     } catch (err: any) {
       onToast(err.message || '导出失败', true)
     } finally {
@@ -98,11 +129,15 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
         </div>
         <button
           onClick={handleExport}
-          disabled={busy || shots.length === 0}
+          disabled={busy || selectedShots.length === 0}
           className="btn-aurora inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-semibold"
         >
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-3.5 w-3.5 fill-current" />}
-          {busy ? '正在合成高清 MP4...' : '一键剪辑成片 (导出 MP4)'}
+          {busy
+            ? '正在合成高清 MP4...'
+            : allSelected
+              ? '一键剪辑成片 (导出 MP4)'
+              : `只合成选中 ${selectedShots.length} 段 (导出 MP4)`}
         </button>
       </div>
 
@@ -198,6 +233,28 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
                   <input type="checkbox" checked={burnSubtitles} onChange={(e) => setBurnSubtitles(e.target.checked)} />
                   <Subtitles className="h-3.5 w-3.5 text-emerald-400" /> 自动烧录中文字幕
                 </label>
+
+                <div className="space-y-1.5 rounded-xl border border-line bg-[#090c14] px-3 py-2">
+                  <label className="flex cursor-pointer items-center gap-2 text-gray-200">
+                    <input type="checkbox" checked={keepOrigAudio} onChange={(e) => setKeepOrigAudio(e.target.checked)} />
+                    <span>换配音时保留原视频环境音</span>
+                  </label>
+                  {keepOrigAudio && (
+                    <div className="flex items-center gap-2 pt-0.5 text-[10px] text-gray-400">
+                      <span>环境音量</span>
+                      <input
+                        type="range"
+                        min={0.05}
+                        max={0.8}
+                        step={0.05}
+                        value={origAudioVolume}
+                        onChange={(e) => setOrigAudioVolume(Number(e.target.value))}
+                        className="flex-1 accent-sky-400"
+                      />
+                      <span className="w-7 text-right font-mono text-gray-300">{Math.round(origAudioVolume * 100)}%</span>
+                    </div>
+                  )}
+                </div>
 
                 {burnSubtitles && (
                   <div className="space-y-2 rounded-xl border border-line bg-[#090c14] p-2.5">
@@ -344,11 +401,18 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
         {/* 底部横跨整宽：专业非编多轨时间轴（带时间刻度尺） */}
         <div className="glass-card rounded-3xl p-5">
           <div className="mb-3 flex items-center justify-between text-xs">
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <span className="font-semibold text-white">多轨时间轴</span>
               <span className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[11px] text-gray-300 tabular-nums">
-                {shots.length} 镜 · 总长 {totalDur.toFixed(1)}s
+                已选 {selectedShots.length}/{shots.length} 镜 · 总长 {totalDur.toFixed(1)}s
               </span>
+              <button
+                type="button"
+                onClick={() => setSelectedShotIds(allSelected ? [] : shots.map((s) => s.id))}
+                className="rounded-full border border-line px-2 py-0.5 text-[10px] text-gray-300 transition hover:border-lineLight hover:text-white"
+              >
+                {allSelected ? '清空勾选' : '全选'}
+              </button>
             </div>
             <div className="hidden items-center gap-6 font-mono text-[10px] text-gray-500 sm:flex">
               {ticks.map((t) => (
@@ -362,19 +426,30 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
             <div className="flex items-center gap-2.5">
               <span className="w-16 shrink-0 font-mono text-[11px] font-semibold text-sky-400">V1 画面</span>
               <div className="flex flex-1 gap-1.5">
-                {shots.map((s) => (
-                  <div
-                    key={s.id}
-                    style={{ minWidth: `${Math.max(110, (s.audio_duration_sec || s.duration_sec || 4) * 28)}px` }}
-                    className="flex h-12 items-center gap-2 overflow-hidden rounded-xl border border-sky-400/35 bg-gradient-to-r from-sky-500/20 to-blue-600/10 px-2"
-                  >
-                    {s.image_url && <img src={s.image_url} className="h-8 w-8 rounded-lg object-cover" />}
-                    <div className="min-w-0">
-                      <div className="truncate text-[11px] font-medium text-white">{s.title}</div>
-                      <div className="text-[9px] text-sky-300">{s.video_url ? '动态视频' : s.image_url ? '首帧图' : '占位卡'}</div>
-                    </div>
-                  </div>
-                ))}
+                {shots.map((s) => {
+                  const picked = selectedShotIds.includes(s.id)
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => toggleShotPick(s.id)}
+                      style={{ minWidth: `${Math.max(118, (s.audio_duration_sec || s.duration_sec || 4) * 28)}px` }}
+                      className={`flex h-12 items-center gap-2 overflow-hidden rounded-xl border px-2 text-left transition ${
+                        picked
+                          ? 'border-sky-400/60 bg-gradient-to-r from-sky-500/20 to-blue-600/10'
+                          : 'border-line bg-white/[0.02] opacity-45'
+                      }`}
+                      title="点击勾选/取消是否参与本次导出合成"
+                    >
+                      <input type="checkbox" readOnly checked={picked} className="shrink-0 accent-sky-400" />
+                      {s.image_url && <img src={s.image_url} className="h-8 w-8 rounded-lg object-cover" />}
+                      <div className="min-w-0">
+                        <div className="truncate text-[11px] font-medium text-white">{s.title}</div>
+                        <div className="text-[9px] text-sky-300">{s.video_url ? '动态视频' : s.image_url ? '首帧图' : '占位卡'}</div>
+                      </div>
+                    </button>
+                  )
+                })}
               </div>
             </div>
 

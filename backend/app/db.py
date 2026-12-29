@@ -188,6 +188,7 @@ class CanvasMeta(Base):
     custom_edges_json = Column(Text, default="[]")
     groups_json = Column(Text, default="[]")
     free_canvas_json = Column(Text, default="{}")
+    snapshots_json = Column(Text, default="[]")
     updated_at = Column(DateTime, default=now_utc, onupdate=now_utc)
 
     project = relationship("Project", back_populates="canvas_meta")
@@ -282,3 +283,4 @@ def init_db():
     _ensure_column("shots", "camera_strength", "INTEGER DEFAULT 5")
     _ensure_column("shots", "negative_prompt", "TEXT DEFAULT ''")
     _ensure_column("canvas_meta", "free_canvas_json", "TEXT DEFAULT '{}'")
+    _ensure_column("canvas_meta", "snapshots_json", "TEXT DEFAULT '[]'")

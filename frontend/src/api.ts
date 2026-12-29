@@ -277,6 +277,34 @@ export const api = {
     req<{ ok: boolean } & FreeCanvasState>(`/api/projects/${projectId}/canvas/free`, { method: 'PUT', body: JSON.stringify(payload) }),
   writebackCanvasToShot: (projectId: number, payload: { source_node_id: string; target_shot_id: number; slot: 'image' | 'tail' | 'video' }) =>
     req<{ ok: boolean; slot: string; shot: Shot }>(`/api/projects/${projectId}/canvas/writeback-shot`, { method: 'POST', body: JSON.stringify(payload) }),
+  listCanvasSnapshots: (projectId: number) =>
+    req<{ id: string; created_at: string; reason: string; asset_count: number; shot_count: number }[]>(`/api/projects/${projectId}/canvas/snapshots`),
+  restoreCanvasSnapshot: (projectId: number, snapshot_id = 'latest') =>
+    req<{ ok: boolean; restored_reason: string; restored_at: string; restored_assets: number; restored_shots: number }>(
+      `/api/projects/${projectId}/canvas/snapshots/restore`,
+      { method: 'POST', body: JSON.stringify({ snapshot_id }) },
+    ),
+  continueCanvasTail: (
+    projectId: number,
+    payload: { source_node_id: string; count: number; prompt?: string; model_config_id?: number | null; auto_video?: boolean },
+  ) =>
+    req<{ ok: boolean; created_count: number; shots: Shot[] }>(`/api/projects/${projectId}/canvas/continue-tail`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // 网络自动探测与脱敏诊断
+  getSystemDiagnostics: () =>
+    req<{
+      version: string
+      platform: string
+      proxy: { detected: boolean; proxy_url: string; source: string; message: string }
+      ffmpeg_ready: boolean
+      musetalk_ready: boolean
+      text: string
+    }>('/api/system/diagnostics'),
+  detectSystemProxy: () =>
+    req<{ detected: boolean; proxy_url: string; source: string; message: string }>('/api/system/detect-proxy', { method: 'POST' }),
 
   // 一键成片导出
   createExport: (
@@ -289,6 +317,9 @@ export const api = {
       subtitle_font_size?: number
       transition: string
       bgm_volume: number
+      shot_ids?: number[]
+      keep_original_audio?: boolean
+      original_audio_volume?: number
     },
   ) => req<ExportJob>(`/api/projects/${projectId}/export`, { method: 'POST', body: JSON.stringify(payload) }),
 

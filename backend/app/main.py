@@ -264,6 +264,9 @@ def _seed_defaults():
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    from .network_helper import detect_and_apply_proxy
+
+    detect_and_apply_proxy(force_probe=False)
     init_db()
     _seed_defaults()
     _reset_stale_running_jobs()
@@ -406,6 +409,26 @@ def _build_opensource_zip_bytes() -> io.BytesIO:
                     zf.writestr(arcname, raw)
     buf.seek(0)
     return buf
+
+
+@app.get("/api/system/diagnostics")
+def system_diagnostics():
+    """返回不含任何密钥与隐私的纯文本诊断报告，方便排查网络与环境问题。"""
+    from .network_helper import build_diagnostics
+
+    db = SessionLocal()
+    try:
+        return build_diagnostics(db, ffmpeg_path=FFMPEG_PATH)
+    finally:
+        db.close()
+
+
+@app.post("/api/system/detect-proxy")
+def system_detect_proxy():
+    """一键重新探测本机常用代理端口（7890/7897/10808 等）并立即应用。"""
+    from .network_helper import detect_and_apply_proxy
+
+    return detect_and_apply_proxy(force_probe=True)
 
 
 @app.get("/api/download/source")

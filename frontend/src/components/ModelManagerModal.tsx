@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react'
-import { Check, Cpu, Plus, Sparkles, Trash2, Wifi, X } from 'lucide-react'
+import { Check, Copy, Cpu, Plus, Sparkles, Trash2, Wifi, X } from 'lucide-react'
 import { api } from '../api'
 import type { ModelCapability, ModelConfig, ModelPreset } from '../types'
 
@@ -45,6 +45,7 @@ export const ModelManagerModal: React.FC<Props> = ({ open, onClose, models, pres
   const [editId, setEditId] = useState<number | null>(null)
   const [testResult, setTestResult] = useState<Record<number, { ok: boolean; message: string }>>({})
   const [msg, setMsg] = useState('')
+  const [diagBusy, setDiagBusy] = useState(false)
 
   if (!open) return null
 
@@ -149,9 +150,52 @@ export const ModelManagerModal: React.FC<Props> = ({ open, onClose, models, pres
               <p className="text-xs text-gray-400">自由接入任意兼容接口（豆包 / DeepSeek / 通义 / 可灵 / 海螺 / 本地 Ollama / 本地 MuseTalk）</p>
             </div>
           </div>
-          <button onClick={onClose} className="rounded-xl p-2 text-gray-400 transition hover:bg-white/[0.08] hover:text-white">
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={diagBusy}
+              onClick={async () => {
+                setDiagBusy(true)
+                try {
+                  const res = await api.detectSystemProxy()
+                  setMsg(res.message)
+                } catch (err: any) {
+                  setMsg(err.message || '探测代理失败')
+                } finally {
+                  setDiagBusy(false)
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-full border border-line bg-white/[0.04] px-3 py-1.5 text-[11px] text-gray-200 transition hover:border-lineLight hover:text-white disabled:opacity-50"
+              title="自动检测本机 7890 / 7897 / 10808 等常见代理端口"
+            >
+              <Wifi className="h-3 w-3 text-teal-400" /> 自动测代理
+            </button>
+            <button
+              type="button"
+              disabled={diagBusy}
+              onClick={async () => {
+                setDiagBusy(true)
+                try {
+                  const d = await api.getSystemDiagnostics()
+                  if (navigator.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(d.text)
+                  }
+                  setMsg('已复制脱敏诊断信息（不含任何密钥与隐私），可直接粘贴发给协助排查的人。')
+                } catch (err: any) {
+                  setMsg(err.message || '获取诊断信息失败')
+                } finally {
+                  setDiagBusy(false)
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-full border border-line bg-white/[0.04] px-3 py-1.5 text-[11px] text-gray-200 transition hover:border-lineLight hover:text-white disabled:opacity-50"
+              title="一键复制不含任何密钥的系统诊断信息"
+            >
+              <Copy className="h-3 w-3 text-sky-400" /> 复制诊断信息
+            </button>
+            <button onClick={onClose} className="rounded-xl p-2 text-gray-400 transition hover:bg-white/[0.08] hover:text-white">
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         <div className="grid flex-1 grid-cols-1 gap-0 overflow-hidden lg:grid-cols-[1.15fr_0.85fr]">

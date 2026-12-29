@@ -17,7 +17,7 @@ from ..config import (
     cleanup_media_files,
     safe_media_path,
 )
-from ..db import Asset, LibraryItem, ModelConfig, Project, Shot, get_db
+from ..db import Asset, CanvasMeta, LibraryItem, ModelConfig, Project, Shot, get_db
 from ..ffmpeg_engine import extract_last_frame
 from ..musetalk_runner import check_musetalk_status, run_musetalk_lipsync
 from ..providers import (
@@ -192,6 +192,8 @@ def _is_url_still_referenced(db: Session, url: str) -> bool:
         return True
     if db.query(Project).filter(Project.bgm_url == url).first():
         return True
+    if db.query(CanvasMeta).filter(CanvasMeta.snapshots_json.contains(url)).first():
+        return True
     return False
 
 
@@ -326,6 +328,9 @@ def delete_asset(asset_id: int, db: Session = Depends(get_db)):
     a = db.query(Asset).filter(Asset.id == asset_id).first()
     if not a:
         raise HTTPException(status_code=404, detail="资产不存在")
+    from .canvas import push_canvas_snapshot
+
+    push_canvas_snapshot(db, a.project_id, f"删除「{a.name or '节点'}」前")
     old_urls = [a.image_url, a.turnaround_url, a.media_url] + _extract_history_urls(getattr(a, "image_history_json", "[]"))
     db.delete(a)
     db.commit()
@@ -539,6 +544,9 @@ def delete_shot(shot_id: int, db: Session = Depends(get_db)):
     s = db.query(Shot).filter(Shot.id == shot_id).first()
     if not s:
         raise HTTPException(status_code=404, detail="分镜不存在")
+    from .canvas import push_canvas_snapshot
+
+    push_canvas_snapshot(db, s.project_id, f"删除「{s.title or '分镜'}」前")
     old_urls = (
         [s.image_url, s.video_url, s.audio_url]
         + _extract_history_urls(getattr(s, "image_history_json", "[]"))

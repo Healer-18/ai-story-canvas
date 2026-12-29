@@ -24,12 +24,14 @@ from ..providers import (
 )
 from ..schemas import (
     AssetGenerateRequest,
+    CanvasContinueTailRequest,
     CanvasEdgeDeleteRequest,
     CanvasEdgeRequest,
     CanvasGroupsSaveRequest,
     CanvasPositionsRequest,
     CanvasQuickNodeRequest,
     CanvasRunDownstreamRequest,
+    CanvasSnapshotRestoreRequest,
     CanvasWritebackShotRequest,
     ExtrapolateFrameRequest,
     FreeCanvasSaveRequest,
@@ -322,6 +324,7 @@ def save_canvas_positions(
 def reset_canvas_layout(project_id: int, db: Session = Depends(get_db)):
     meta = db.query(CanvasMeta).filter(CanvasMeta.project_id == project_id).first()
     if meta:
+        push_canvas_snapshot(db, project_id, "一键整理布局前")
         meta.node_positions_json = "{}"
         db.commit()
     return {"ok": True}
@@ -1023,6 +1026,7 @@ def apply_workflow_template(project_id: int, template_id: int, db: Session = Dep
 
     tpl_nodes = json.loads(t.nodes_json or "[]")
     tpl_edges = json.loads(t.edges_json or "[]")
+    push_canvas_snapshot(db, project_id, f"展开模板「{t.name}」前")
     meta = _get_or_create_meta(db, project_id)
     base_x, base_y = 420.0, 620.0
     id_map: Dict[str, str] = {}
@@ -1149,6 +1153,14 @@ def save_free_canvas(
         raise HTTPException(status_code=404, detail="项目不存在")
     meta = _get_or_create_meta(db, project_id)
     boards = payload.boards if payload.boards else _default_free_canvas_state()["boards"]
+    try:
+        old_state = json.loads(getattr(meta, "free_canvas_json", "{}") or "{}")
+        old_cnt = sum(len(b.get("nodes") or []) for b in (old_state.get("boards") or []))
+    except Exception:
+        old_cnt = 0
+    new_cnt = sum(len(b.get("nodes") or []) for b in boards)
+    if new_cnt < old_cnt:
+        push_canvas_snapshot(db, project_id, "修改自由画板前")
     state = {"active_board_id": payload.active_board_id or boards[0].get("id") or "main", "boards": boards}
     meta.free_canvas_json = json.dumps(state, ensure_ascii=False)
     db.commit()
@@ -1222,3 +1234,384 @@ def writeback_canvas_to_shot(
     db.commit()
     db.refresh(shot)
     return {"ok": True, "slot": slot, "shot": serialize_shot(shot)}
+
+
+# ---------- 画布自动留底快照 & 一键撤回恢复 ----------
+
+def _load_snapshots(meta: CanvasMeta) -> List[Dict[str, Any]]:
+    try:
+        raw = json.loads(getattr(meta, "snapshots_json", "[]") or "[]")
+        return raw if isinstance(raw, list) else []
+    except Exception:
+        return []
+
+
+def push_canvas_snapshot(db: Session, project_id: int, reason: str = "自动留底") -> None:
+    """在删除节点、整理布局或大幅修改前自动保存一份可恢复快照（最多保留最近 10 份）。"""
+    from datetime import datetime
+
+    p = db.query(Project).filter(Project.id == project_id).first()
+    if not p:
+        return
+    meta = _get_or_create_meta(db, project_id)
+    assets = db.query(Asset).filter(Asset.project_id == project_id).order_by(Asset.id.asc()).all()
+    shots = db.query(Shot).filter(Shot.project_id == project_id).order_by(Shot.order_index.asc(), Shot.id.asc()).all()
+
+    snap = {
+        "id": f"snap-{uuid.uuid4().hex[:8]}",
+        "created_at": datetime.now().strftime("%H:%M:%S"),
+        "reason": (reason or "自动留底")[:80],
+        "assets": [
+            {
+                "id": a.id,
+                "asset_type": a.asset_type,
+                "name": a.name,
+                "badge": a.badge,
+                "description": a.description,
+                "prompt": a.prompt,
+                "variants_json": a.variants_json,
+                "image_url": a.image_url,
+                "image_history_json": getattr(a, "image_history_json", "[]") or "[]",
+                "turnaround_url": getattr(a, "turnaround_url", "") or "",
+                "media_url": a.media_url,
+                "voice_name": getattr(a, "voice_name", "") or "",
+                "status": a.status,
+                "canvas_x": a.canvas_x,
+                "canvas_y": a.canvas_y,
+                "has_custom_pos": bool(a.has_custom_pos),
+            }
+            for a in assets
+        ],
+        "shots": [
+            {
+                "id": s.id,
+                "order_index": s.order_index,
+                "title": s.title,
+                "shot_type": s.shot_type,
+                "duration_sec": s.duration_sec,
+                "dialogue": s.dialogue,
+                "visual_prompt": s.visual_prompt,
+                "camera_motion": s.camera_motion,
+                "camera_strength": getattr(s, "camera_strength", 5) or 5,
+                "negative_prompt": getattr(s, "negative_prompt", "") or "",
+                "linked_asset_ids_json": s.linked_asset_ids_json or "[]",
+                "speaker_asset_id": s.speaker_asset_id or 0,
+                "image_url": s.image_url,
+                "tail_image_url": getattr(s, "tail_image_url", "") or "",
+                "image_history_json": getattr(s, "image_history_json", "[]") or "[]",
+                "image_status": s.image_status,
+                "video_url": s.video_url,
+                "video_history_json": getattr(s, "video_history_json", "[]") or "[]",
+                "video_status": s.video_status,
+                "audio_url": s.audio_url,
+                "audio_status": s.audio_status,
+                "audio_duration_sec": s.audio_duration_sec or 0.0,
+            }
+            for s in shots
+        ],
+        "meta": {
+            "node_positions_json": meta.node_positions_json or "{}",
+            "custom_edges_json": getattr(meta, "custom_edges_json", "[]") or "[]",
+            "groups_json": getattr(meta, "groups_json", "[]") or "[]",
+            "free_canvas_json": getattr(meta, "free_canvas_json", "{}") or "{}",
+        },
+    }
+    snaps = _load_snapshots(meta)
+    snaps.append(snap)
+    meta.snapshots_json = json.dumps(snaps[-10:], ensure_ascii=False)
+    db.flush()
+
+
+@router.get("/projects/{project_id}/canvas/snapshots")
+def list_canvas_snapshots(project_id: int, db: Session = Depends(get_db)):
+    meta = db.query(CanvasMeta).filter(CanvasMeta.project_id == project_id).first()
+    if not meta:
+        return []
+    snaps = _load_snapshots(meta)
+    return [
+        {
+            "id": s.get("id"),
+            "created_at": s.get("created_at", ""),
+            "reason": s.get("reason", "自动留底"),
+            "asset_count": len(s.get("assets") or []),
+            "shot_count": len(s.get("shots") or []),
+        }
+        for s in reversed(snaps)
+    ]
+
+
+@router.post("/projects/{project_id}/canvas/snapshots/restore")
+def restore_canvas_snapshot(
+    project_id: int,
+    payload: CanvasSnapshotRestoreRequest,
+    db: Session = Depends(get_db),
+):
+    """一键撤回恢复到指定（或最近一次）画布快照，找回误删节点与布局。"""
+    meta = db.query(CanvasMeta).filter(CanvasMeta.project_id == project_id).first()
+    if not meta:
+        raise HTTPException(status_code=404, detail="当前项目还没有可恢复的画布记录")
+    snaps = _load_snapshots(meta)
+    if not snaps:
+        raise HTTPException(status_code=404, detail="当前没有可恢复的画布快照")
+
+    target_idx = len(snaps) - 1
+    if payload.snapshot_id and payload.snapshot_id != "latest":
+        found = next((i for i, s in enumerate(snaps) if s.get("id") == payload.snapshot_id), -1)
+        if found < 0:
+            raise HTTPException(status_code=404, detail="未找到指定的快照")
+        target_idx = found
+    snap = snaps[target_idx]
+
+    existing_assets = {a.id: a for a in db.query(Asset).filter(Asset.project_id == project_id).all()}
+    existing_shots = {s.id: s for s in db.query(Shot).filter(Shot.project_id == project_id).all()}
+    asset_id_map: Dict[int, int] = {}
+    restored_assets = 0
+    restored_shots = 0
+
+    for item in snap.get("assets") or []:
+        old_id = int(item["id"])
+        if old_id in existing_assets:
+            a = existing_assets[old_id]
+            a.canvas_x = item.get("canvas_x", a.canvas_x)
+            a.canvas_y = item.get("canvas_y", a.canvas_y)
+            a.has_custom_pos = bool(item.get("has_custom_pos", a.has_custom_pos))
+            a.prompt = item.get("prompt", a.prompt)
+            a.description = item.get("description", a.description)
+            asset_id_map[old_id] = old_id
+        else:
+            new_a = Asset(
+                project_id=project_id,
+                asset_type=item.get("asset_type", "text"),
+                name=item.get("name", "已恢复节点"),
+                badge=item.get("badge", ""),
+                description=item.get("description", ""),
+                prompt=item.get("prompt", ""),
+                variants_json=item.get("variants_json", "[]"),
+                image_url=item.get("image_url", ""),
+                image_history_json=item.get("image_history_json", "[]"),
+                turnaround_url=item.get("turnaround_url", ""),
+                media_url=item.get("media_url", ""),
+                voice_name=item.get("voice_name", ""),
+                status=item.get("status", "idle"),
+                canvas_x=item.get("canvas_x", 0.0),
+                canvas_y=item.get("canvas_y", 0.0),
+                has_custom_pos=bool(item.get("has_custom_pos", False)),
+            )
+            db.add(new_a)
+            db.flush()
+            asset_id_map[old_id] = new_a.id
+            restored_assets += 1
+
+    shot_id_map: Dict[int, int] = {}
+    for item in snap.get("shots") or []:
+        old_id = int(item["id"])
+        try:
+            old_links = json.loads(item.get("linked_asset_ids_json") or "[]")
+            new_links = [asset_id_map.get(int(x), int(x)) for x in old_links]
+        except Exception:
+            new_links = []
+        if old_id in existing_shots:
+            s = existing_shots[old_id]
+            s.order_index = item.get("order_index", s.order_index)
+            s.dialogue = item.get("dialogue", s.dialogue)
+            s.visual_prompt = item.get("visual_prompt", s.visual_prompt)
+            s.linked_asset_ids_json = json.dumps(new_links, ensure_ascii=False)
+            shot_id_map[old_id] = old_id
+        else:
+            new_s = Shot(
+                project_id=project_id,
+                order_index=item.get("order_index", 1),
+                title=item.get("title", "已恢复分镜"),
+                shot_type=item.get("shot_type", "中景"),
+                duration_sec=float(item.get("duration_sec") or 4.0),
+                dialogue=item.get("dialogue", ""),
+                visual_prompt=item.get("visual_prompt", ""),
+                camera_motion=item.get("camera_motion", "缓慢推近"),
+                camera_strength=int(item.get("camera_strength") or 5),
+                negative_prompt=item.get("negative_prompt", ""),
+                linked_asset_ids_json=json.dumps(new_links, ensure_ascii=False),
+                speaker_asset_id=asset_id_map.get(int(item.get("speaker_asset_id") or 0), 0),
+                image_url=item.get("image_url", ""),
+                tail_image_url=item.get("tail_image_url", ""),
+                image_history_json=item.get("image_history_json", "[]"),
+                image_status=item.get("image_status", "idle"),
+                video_url=item.get("video_url", ""),
+                video_history_json=item.get("video_history_json", "[]"),
+                video_status=item.get("video_status", "idle"),
+                audio_url=item.get("audio_url", ""),
+                audio_status=item.get("audio_status", "idle"),
+                audio_duration_sec=float(item.get("audio_duration_sec") or 0.0),
+            )
+            db.add(new_s)
+            db.flush()
+            shot_id_map[old_id] = new_s.id
+            restored_shots += 1
+
+    # 同步更新快照里的位置与连线 ID 映射
+    def _remap_nid(nid: str) -> str:
+        if nid.startswith("asset-"):
+            try:
+                oid = int(nid.split("-", 1)[1])
+                return f"asset-{asset_id_map.get(oid, oid)}"
+            except Exception:
+                return nid
+        if nid.startswith("shot-img-"):
+            try:
+                oid = int(nid.rsplit("-", 1)[1])
+                return f"shot-img-{shot_id_map.get(oid, oid)}"
+            except Exception:
+                return nid
+        if nid.startswith("shot-vid-"):
+            try:
+                oid = int(nid.rsplit("-", 1)[1])
+                return f"shot-vid-{shot_id_map.get(oid, oid)}"
+            except Exception:
+                return nid
+        return nid
+
+    snap_meta = snap.get("meta") or {}
+    try:
+        pos_raw = json.loads(snap_meta.get("node_positions_json") or "{}")
+        pos_new = {_remap_nid(k): v for k, v in pos_raw.items()}
+        meta.node_positions_json = json.dumps(pos_new, ensure_ascii=False)
+    except Exception:
+        pass
+    try:
+        edges_raw = json.loads(snap_meta.get("custom_edges_json") or "[]")
+        edges_new = [
+            {**e, "source": _remap_nid(str(e.get("source", ""))), "target": _remap_nid(str(e.get("target", "")))}
+            for e in edges_raw
+        ]
+        meta.custom_edges_json = json.dumps(edges_new, ensure_ascii=False)
+    except Exception:
+        pass
+    meta.groups_json = snap_meta.get("groups_json", "[]")
+    meta.free_canvas_json = snap_meta.get("free_canvas_json", "{}")
+
+    # 弹出已恢复的快照
+    del snaps[target_idx:]
+    meta.snapshots_json = json.dumps(snaps, ensure_ascii=False)
+    db.commit()
+    return {
+        "ok": True,
+        "restored_reason": snap.get("reason", "自动留底"),
+        "restored_at": snap.get("created_at", ""),
+        "restored_assets": restored_assets,
+        "restored_shots": restored_shots,
+    }
+
+
+# ---------- 视频/分镜尾帧一键续拍 N 段 ----------
+
+@router.post("/projects/{project_id}/canvas/continue-tail")
+async def continue_canvas_tail(
+    project_id: int,
+    payload: CanvasContinueTailRequest,
+    db: Session = Depends(get_db),
+):
+    """基于任意视频或图片节点的尾帧，一键连续续拍 1～3 段新分镜并自动串联连线。"""
+    from ..ffmpeg_engine import extract_last_frame
+
+    p = db.query(Project).filter(Project.id == project_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="项目不存在")
+
+    count = max(1, min(3, int(payload.count or 2)))
+    src = (payload.source_node_id or "").strip()
+    start_img = ""
+    start_vid = ""
+    linked_json = "[]"
+    base_prompt = (payload.prompt or "").strip()
+
+    if src.startswith("shot-img-") or src.startswith("shot-vid-"):
+        try:
+            sid = int(src.rsplit("-", 1)[1])
+            s0 = db.query(Shot).filter(Shot.id == sid, Shot.project_id == project_id).first()
+            if s0:
+                start_img = s0.image_url or ""
+                start_vid = s0.video_url or ""
+                linked_json = s0.linked_asset_ids_json or "[]"
+                if not base_prompt:
+                    base_prompt = s0.visual_prompt or s0.dialogue or "自然延续上一镜动作与场景"
+        except Exception:
+            pass
+    elif src.startswith("asset-"):
+        try:
+            aid = int(src.split("-", 1)[1])
+            a0 = db.query(Asset).filter(Asset.id == aid, Asset.project_id == project_id).first()
+            if a0:
+                start_img = a0.image_url or ""
+                start_vid = a0.media_url if a0.asset_type == "video" else ""
+                if a0.asset_type in ("character", "scene", "prop"):
+                    linked_json = json.dumps([a0.id])
+                if not base_prompt:
+                    base_prompt = a0.prompt or a0.description or "自然延续上一画面剧情"
+        except Exception:
+            pass
+
+    if not start_img and not start_vid:
+        raise HTTPException(status_code=400, detail="当前节点还没有图片或视频，请先生成画面再续拍")
+
+    cur_frame = start_img
+    if start_vid:
+        try:
+            cur_frame = await asyncio.to_thread(extract_last_frame, start_vid)
+        except Exception:
+            if not cur_frame:
+                raise HTTPException(status_code=400, detail="无法从该视频提取尾帧，请先确认视频文件可用")
+
+    existing_shots = db.query(Shot).filter(Shot.project_id == project_id).all()
+    next_order = (max((s.order_index or 0) for s in existing_shots) + 1) if existing_shots else 1
+    meta = _get_or_create_meta(db, project_id)
+    prev_nid = src
+    created: List[Shot] = []
+
+    for i in range(1, count + 1):
+        seg_prompt = f"{base_prompt}（第 {i} 段续拍，紧接上一帧自然推进动作与情绪）"
+        new_shot = Shot(
+            project_id=project_id,
+            order_index=next_order,
+            title=f"分镜 {next_order:02d} · 续拍{i}",
+            shot_type="连续续拍",
+            duration_sec=4.0,
+            dialogue=base_prompt if i == 1 else "",
+            visual_prompt=seg_prompt,
+            camera_motion="缓慢推近",
+            linked_asset_ids_json=linked_json,
+            image_url=cur_frame,
+            image_status="done" if cur_frame else "idle",
+        )
+        db.add(new_shot)
+        db.commit()
+        db.refresh(new_shot)
+        next_order += 1
+
+        if payload.auto_video:
+            try:
+                await generate_shot_video(
+                    new_shot.id,
+                    AssetGenerateRequest(
+                        model_config_id=payload.model_config_id,
+                        mode="image_to_video" if cur_frame else "text_to_video",
+                        prompt_override=seg_prompt,
+                    ),
+                    db=db,
+                )
+                db.refresh(new_shot)
+                if new_shot.video_url:
+                    try:
+                        cur_frame = await asyncio.to_thread(extract_last_frame, new_shot.video_url)
+                    except Exception:
+                        pass
+            except Exception:
+                # 单段视频失败仍保留已建分镜节点，便于用户重试
+                pass
+
+        new_nid = f"shot-img-{new_shot.id}"
+        if prev_nid:
+            _append_custom_edge(meta, prev_nid, new_nid)
+        prev_nid = f"shot-vid-{new_shot.id}"
+        created.append(new_shot)
+
+    db.commit()
+    return {"ok": True, "created_count": len(created), "shots": [serialize_shot(s) for s in created]}

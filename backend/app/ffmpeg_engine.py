@@ -170,6 +170,8 @@ def build_final_mp4(
     subtitle_style: str = "classic_white",
     subtitle_position: str = "bottom",
     subtitle_font_size: int = 22,
+    keep_original_audio: bool = False,
+    original_audio_volume: float = 0.25,
 ) -> Tuple[str, str, float, str]:
     """使用 FFmpeg 按分镜顺序一键剪辑合成完整 MP4（视频/图转视频 + 配音/原声 + 字幕 + BGM）。"""
     if not shots:
@@ -234,17 +236,33 @@ def build_final_mp4(
                 cmd = [FFMPEG_PATH, "-y", "-loop", "1", "-i", str(image_path)]
 
             if has_audio:
-                cmd += [
-                    "-i", str(audio_path),
-                    "-t", f"{clip_dur:.2f}",
-                    "-vf", vf,
-                    "-map", "0:v:0",
-                    "-map", "1:a:0",
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
-                    "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
-                    "-shortest",
-                    str(seg_path),
-                ]
+                orig_has_audio = bool(has_video and keep_original_audio and _has_audio_stream(video_path))
+                if orig_has_audio:
+                    orig_vol = max(0.05, min(0.80, float(original_audio_volume or 0.25)))
+                    cmd += [
+                        "-i", str(audio_path),
+                        "-t", f"{clip_dur:.2f}",
+                        "-filter_complex",
+                        f"[0:v:0]{vf}[vout];[0:a:0]aresample=44100,aformat=channel_layouts=stereo,volume={orig_vol:.2f}[orig];[1:a:0]aresample=44100,aformat=channel_layouts=stereo,volume=1.0[dub];[orig][dub]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+                        "-map", "[vout]",
+                        "-map", "[aout]",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                        "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+                        str(seg_path),
+                    ]
+                    logs.append(f"分镜 {idx} 已保留原环境音（音量 {int(orig_vol * 100)}%）并叠加配音")
+                else:
+                    cmd += [
+                        "-i", str(audio_path),
+                        "-t", f"{clip_dur:.2f}",
+                        "-vf", vf,
+                        "-map", "0:v:0",
+                        "-map", "1:a:0",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                        "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+                        "-shortest",
+                        str(seg_path),
+                    ]
             elif video_has_sound:
                 # 保留视频自带原声（例如对口型视频或带音效的 AI 视频）
                 cmd += [

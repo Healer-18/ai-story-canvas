@@ -662,14 +662,9 @@ def _check(resp: httpx.Response) -> httpx.Response:
         except Exception:
             pass
         detail = (detail or resp.text or "").strip()[:260]
-        hint = ""
-        if resp.status_code == 404:
-            hint = "（通常是模型名已下线/填错，或接口地址路径不对）"
-        elif resp.status_code in (401, 403):
-            hint = "（请检查 API 密钥是否正确、或该账号是否有权限访问此模型）"
-        elif resp.status_code == 429:
-            hint = "（请求过于频繁或额度已用完，请稍后重试）"
-        raise RuntimeError(f"接口返回 {resp.status_code}{hint}：{detail}")
+        from .network_helper import humanize_http_error
+
+        raise RuntimeError(humanize_http_error(resp.status_code, detail))
     return resp
 
 
@@ -1226,9 +1221,13 @@ async def test_model_connection(model_cfg: Any) -> Dict[str, Any]:
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.get(models_url, headers=headers)
             if resp.status_code == 200:
-                return {"ok": True, "message": f"连接成功（HTTP 200），接口可正常通信"}
+                return {"ok": True, "message": "连接成功（HTTP 200），接口可正常通信"}
+            from .network_helper import humanize_http_error
+
             if resp.status_code == 404:
-                return {"ok": False, "message": "该平台没有测试接口，直接生成一次就知道能不能用"}
-            return {"ok": False, "message": f"接口返回状态码 {resp.status_code}：{resp.text[:160]}"}
+                return {"ok": False, "message": "该平台未提供测试列表接口，直接试生成一次就知道能不能用"}
+            return {"ok": False, "message": humanize_http_error(resp.status_code, resp.text[:160])}
     except Exception as exc:
-        return {"ok": False, "message": f"连接失败：{exc}"}
+        from .network_helper import humanize_exception
+
+        return {"ok": False, "message": humanize_exception(exc)}

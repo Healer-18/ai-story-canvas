@@ -249,6 +249,9 @@ class ExportCreateRequest(BaseModel):
     subtitle_font_size: int = 22
     transition: str = "none"
     bgm_volume: float = 0.18
+    shot_ids: Optional[List[int]] = None
+    keep_original_audio: bool = False
+    original_audio_volume: float = 0.25
 
 
 class LibraryItemCreate(BaseModel):
@@ -295,3 +298,15 @@ class CanvasWritebackShotRequest(BaseModel):
 
 class UpdaterPrefsRequest(BaseModel):
     auto_update: bool = False
+
+
+class CanvasContinueTailRequest(BaseModel):
+    source_node_id: str
+    count: int = 2
+    prompt: str = ""
+    model_config_id: Optional[int] = None
+    auto_video: bool = True
+
+
+class CanvasSnapshotRestoreRequest(BaseModel):
+    snapshot_id: str = "latest"
