@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import BASE_DIR, CORS_ORIGINS, FFMPEG_PATH, STORAGE_DIR
-from .db import Asset, ChatMessage, ExportJob, ModelConfig, Project, SessionLocal, Shot, init_db
+from .db import Asset, ChatMessage, ExportJob, ModelConfig, Project, SessionLocal, Shot, WorkflowTemplate, init_db
 from .musetalk_runner import check_musetalk_status
 from .providers import DEFAULT_STYLES
 from .routers import assets, canvas, export, library, models, projects
@@ -251,6 +251,53 @@ def _seed_defaults():
                 ]
             )
             db.commit()
+
+        if db.query(WorkflowTemplate).count() == 0:
+            db.add_all(
+                [
+                    WorkflowTemplate(
+                        name="短剧锁脸 + 四宫格选镜流水线",
+                        description="标准 AI 短剧产线：剧情提示词 → 四宫格低成本一次选镜 → 分镜首帧与动态视频，支持整组一键连跑。",
+                        category="短剧流水线",
+                        nodes_json=json.dumps(
+                            [
+                                {"key": "n1", "kind": "text", "title": "冲突剧情提示词", "badge": "文本积木", "prompt": "高对比冷暖光影，两位主角在狭窄空间激烈对峙，电影质感", "dx": 0, "dy": 0},
+                                {"key": "n2", "kind": "storyboard_grid", "title": "四宫格低价选镜", "badge": "四宫格选镜", "prompt": "从远景建立到特写反转的 4 格连续构图", "dx": 320, "dy": 0},
+                                {"key": "n3", "kind": "shot", "title": "精选正式分镜", "shot_type": "近景特写", "dialogue": "别动，把最后一张底牌亮出来！", "prompt": "电影近景特写，眼神锐利，浅景深", "dx": 660, "dy": 0},
+                            ],
+                            ensure_ascii=False,
+                        ),
+                        edges_json=json.dumps(
+                            [
+                                {"source": "n1", "target": "n2"},
+                                {"source": "n2", "target": "n3"},
+                            ],
+                            ensure_ascii=False,
+                        ),
+                    ),
+                    WorkflowTemplate(
+                        name="3D 机位控图 + 反转口播流水线",
+                        description="用 3D 导演取景器先定机位构图，再驱动角色口播首帧与图生视频，告别镜头跑偏。",
+                        category="口播爆款",
+                        nodes_json=json.dumps(
+                            [
+                                {"key": "m1", "kind": "camera3d", "title": "3D 过肩机位取景", "badge": "3D机位取景", "prompt": "仰拍微斜机位，35mm 电影焦段，主体偏右留白", "dx": 0, "dy": 0},
+                                {"key": "m2", "kind": "text", "title": "爆款钩子文案", "badge": "文本积木", "prompt": "开场 3 秒强反差抛出痛点问题，节奏明快", "dx": 0, "dy": 220},
+                                {"key": "m3", "kind": "shot", "title": "口播开场分镜", "shot_type": "中景对话", "dialogue": "你以为做短剧最贵的是算力？其实最值钱的是不换脸！", "prompt": "电影中景口播，自然布光，清晰面部特写", "dx": 340, "dy": 80},
+                            ],
+                            ensure_ascii=False,
+                        ),
+                        edges_json=json.dumps(
+                            [
+                                {"source": "m1", "target": "m3"},
+                                {"source": "m2", "target": "m3"},
+                            ],
+                            ensure_ascii=False,
+                        ),
+                    ),
+                ]
+            )
+            db.commit()
     finally:
         db.close()
 
@@ -263,7 +310,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="AI 独立画布工作台 API", version="2.0.0", lifespan=lifespan)
+app = FastAPI(title="星幕工坊 API", version="2.0.0", lifespan=lifespan)
 
 allow_wildcard = not CORS_ORIGINS or "*" in CORS_ORIGINS
 app.add_middleware(
@@ -329,12 +376,12 @@ def health():
 
 
 def _build_opensource_zip_bytes() -> io.BytesIO:
-    """在内存中即时打包干净的开源源码包，避免并发覆盖写入与磁盘残留。"""
+    """在内存中即时打包开箱即用的完整项目包（内置编译好的前端界面与一键启动脚本，排除个人密钥与本地素材）。"""
     project_root = BASE_DIR.parent if (BASE_DIR.parent / "frontend").is_dir() else BASE_DIR
-    skip_dirs = {".venv", "venv", "node_modules", "__pycache__", ".git", "data", "dist"}
+    skip_dirs = {".venv", "venv", "node_modules", "__pycache__", ".git", "data"}
     keep_ext = {
         ".py", ".ts", ".tsx", ".js", ".jsx", ".css", ".html", ".json", ".md", ".txt",
-        ".bat", ".yml", ".yaml", ".toml", ".conf",
+        ".bat", ".yml", ".yaml", ".toml", ".conf", ".svg", ".ico", ".png",
     }
     keep_names = {"Dockerfile", "LICENSE", ".gitignore", ".gitattributes", ".env.example"}
 
@@ -344,21 +391,23 @@ def _build_opensource_zip_bytes() -> io.BytesIO:
             dirs[:] = [d for d in dirs if d not in skip_dirs]
             for name in files:
                 fp = Path(folder) / name
+                if name == ".env" or fp.suffix.lower() == ".tsbuildinfo":
+                    continue
                 if name not in keep_names and fp.suffix.lower() not in keep_ext:
                     continue
-                zf.write(fp, arcname=f"ai-story-canvas/{fp.relative_to(project_root).as_posix()}")
+                zf.write(fp, arcname=f"xingmu-studio/{fp.relative_to(project_root).as_posix()}")
     buf.seek(0)
     return buf
 
 
 @app.get("/api/download/source")
 def download_source():
-    """打包下载干净的开源源码包（自动排除密钥、虚拟环境、依赖缓存和本地素材）。"""
+    """打包下载星幕工坊开箱即用包（含已编译前端、一键启动脚本，自动排除个人密钥与本地素材）。"""
     buf = _build_opensource_zip_bytes()
     return StreamingResponse(
         buf,
         media_type="application/zip",
-        headers={"Content-Disposition": 'attachment; filename="ai-story-canvas-opensource.zip"'},
+        headers={"Content-Disposition": 'attachment; filename="xingmu-studio-win-ready.zip"'},
     )
 
 

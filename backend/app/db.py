@@ -180,9 +180,25 @@ class CanvasMeta(Base):
     id = Column(Integer, primary_key=True, index=True)
     project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), unique=True, nullable=False)
     node_positions_json = Column(Text, default="{}")
+    custom_edges_json = Column(Text, default="[]")
+    groups_json = Column(Text, default="[]")
     updated_at = Column(DateTime, default=now_utc, onupdate=now_utc)
 
     project = relationship("Project", back_populates="canvas_meta")
+
+
+class WorkflowTemplate(Base):
+    """可跨项目复用的画布节点工作流模板（支持打组保存与一键套用）。"""
+
+    __tablename__ = "workflow_templates"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(200), nullable=False)
+    description = Column(Text, default="")
+    category = Column(String(60), default="短剧流水线")
+    nodes_json = Column(Text, default="[]")
+    edges_json = Column(Text, default="[]")
+    created_at = Column(DateTime, default=now_utc)
 
 
 class LibraryItem(Base):
@@ -237,3 +253,5 @@ def init_db():
     _ensure_column("export_jobs", "subtitle_style", "VARCHAR(40) DEFAULT 'classic_white'")
     _ensure_column("library_items", "turnaround_url", "VARCHAR(500) DEFAULT ''")
     _ensure_column("library_items", "voice_name", "VARCHAR(120) DEFAULT ''")
+    _ensure_column("canvas_meta", "custom_edges_json", "TEXT DEFAULT '[]'")
+    _ensure_column("canvas_meta", "groups_json", "TEXT DEFAULT '[]'")

@@ -1,4 +1,4 @@
-import type { Asset, ExportJob, LibraryItem, ModelConfig, ModelPreset, Project, ProjectDetail, Shot, TtsVoice } from './types'
+import type { Asset, CanvasGroup, ExportJob, LibraryItem, ModelConfig, ModelPreset, Project, ProjectDetail, Shot, TtsVoice, WorkflowTemplate } from './types'
 
 async function req<T>(url: string, options?: RequestInit): Promise<T> {
   const slow = options?.method === 'POST' && /generate|lipsync|export/.test(url)
@@ -164,12 +164,71 @@ export const api = {
   deleteModel: (id: number) => req<{ ok: boolean }>(`/api/models/${id}`, { method: 'DELETE' }),
   testModel: (id: number) => req<{ ok: boolean; message: string }>(`/api/models/${id}/test`, { method: 'POST' }),
 
-  // 画布同步
-  getCanvas: (projectId: number) => req<{ nodes: any[]; edges: any[] }>(`/api/projects/${projectId}/canvas`),
+  // 画布同步与 LibTV 融合编排
+  getCanvas: (projectId: number) => req<{ nodes: any[]; edges: any[]; groups?: CanvasGroup[] }>(`/api/projects/${projectId}/canvas`),
   saveCanvasPositions: (projectId: number, positions: Record<string, { x: number; y: number }>) =>
     req<{ ok: boolean }>(`/api/projects/${projectId}/canvas/positions`, { method: 'POST', body: JSON.stringify({ positions }) }),
   resetCanvasLayout: (projectId: number) =>
     req<{ ok: boolean }>(`/api/projects/${projectId}/canvas/reset-layout`, { method: 'POST' }),
+  createCanvasEdge: (projectId: number, source: string, target: string) =>
+    req<{ ok: boolean; edge: any }>(`/api/projects/${projectId}/canvas/edges`, { method: 'POST', body: JSON.stringify({ source, target }) }),
+  deleteCanvasEdge: (projectId: number, edge_id: string) =>
+    req<{ ok: boolean }>(`/api/projects/${projectId}/canvas/edges/delete`, { method: 'POST', body: JSON.stringify({ edge_id }) }),
+  createQuickCanvasNode: (
+    projectId: number,
+    payload: { asset_type: string; name?: string; prompt?: string; x: number; y: number },
+  ) => req<{ node_id: string; asset?: Asset; shot?: Shot }>(`/api/projects/${projectId}/canvas/quick-node`, { method: 'POST', body: JSON.stringify(payload) }),
+  dropFileToCanvas: (projectId: number, file: File, x: number, y: number) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    fd.append('x', String(x))
+    fd.append('y', String(y))
+    return req<{ node_id: string; asset: Asset }>(`/api/projects/${projectId}/canvas/drop-file`, { method: 'POST', body: fd })
+  },
+  saveCanvasGroups: (projectId: number, groups: CanvasGroup[]) =>
+    req<{ ok: boolean; groups: CanvasGroup[] }>(`/api/projects/${projectId}/canvas/groups`, { method: 'POST', body: JSON.stringify({ groups }) }),
+  runCanvasDownstream: (projectId: number, start_node_id: string, model_config_id?: number | null) =>
+    req<{ ok: boolean; executed_count: number; failed_count: number; executed: string[]; errors: string[] }>(
+      `/api/projects/${projectId}/canvas/run-downstream`,
+      { method: 'POST', body: JSON.stringify({ start_node_id, model_config_id: model_config_id ?? null }) },
+    ),
+  generateCanvasGrid: (
+    projectId: number,
+    payload: {
+      prompt?: string
+      title?: string
+      grid_size?: 4 | 9
+      ref_image_url?: string
+      ref_image_urls?: string[]
+      model_config_id?: number | null
+      source_node_id?: string | null
+      canvas_x?: number
+      canvas_y?: number
+    },
+  ) => req<{ node_id: string; asset: Asset }>(`/api/projects/${projectId}/canvas/grid-generate`, { method: 'POST', body: JSON.stringify(payload) }),
+  splitCanvasGrid: (projectId: number, assetId: number, payload: { grid_size: number; cell_index: number; target_shot_id?: number | null }) =>
+    req<{ kind: string; node_id?: string; url: string; asset?: Asset; shot?: Shot }>(
+      `/api/projects/${projectId}/canvas/split-grid/${assetId}`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  extrapolateCanvasFrame: (
+    projectId: number,
+    payload: {
+      source_image_url: string
+      direction: 'next_3s' | 'prev_3s' | 'reverse_angle'
+      prompt?: string
+      model_config_id?: number | null
+      source_node_id?: string | null
+      canvas_x?: number
+      canvas_y?: number
+    },
+  ) => req<{ node_id: string; asset: Asset }>(`/api/projects/${projectId}/canvas/extrapolate`, { method: 'POST', body: JSON.stringify(payload) }),
+  listWorkflowTemplates: () => req<WorkflowTemplate[]>('/api/canvas/templates'),
+  createWorkflowTemplate: (payload: { name: string; description?: string; category?: string; nodes: any[]; edges: any[] }) =>
+    req<WorkflowTemplate>('/api/canvas/templates', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteWorkflowTemplate: (id: number) => req<{ ok: boolean }>(`/api/canvas/templates/${id}`, { method: 'DELETE' }),
+  applyWorkflowTemplate: (projectId: number, templateId: number) =>
+    req<{ ok: boolean; group_id: string; created_count: number }>(`/api/projects/${projectId}/canvas/templates/${templateId}/apply`, { method: 'POST' }),
 
   // 一键成片导出
   createExport: (

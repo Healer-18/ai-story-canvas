@@ -171,13 +171,100 @@ def render_demo_image(
 
     # 底部提示
     f_foot = _get_font(max(16, int(w * 0.022)))
-    foot = "AI 独立画布 · 演示渲染图（配置生图模型后将自动出真实画面）"
+    foot = "星幕工坊 · 演示渲染图（配置生图模型后将自动出真实画面）"
     fb = draw.textbbox((0, 0), foot, font=f_foot)
     draw.text((cx - (fb[2] - fb[0]) / 2, h - pad - 48), foot, fill="#9ca3af", font=f_foot)
 
     filename = f"img_{uuid.uuid4().hex[:12]}.png"
     out_path = STORAGE_DIR / "images" / filename
     img.save(out_path, format="PNG")
+    return f"/media/images/{filename}"
+
+
+def render_demo_grid_image(
+    title: str,
+    prompt: str,
+    style_name: str,
+    aspect_ratio: str,
+    grid_size: int = 4,
+) -> str:
+    """演示模式下生成 2x2（四宫格）或 3x3（九宫格）分镜推演图，供用户点击裁切选镜。"""
+    cols = 3 if grid_size == 9 else 2
+    cell_w, cell_h = (480, 640) if aspect_ratio == "9:16" else (640, 360) if aspect_ratio == "16:9" else (512, 512)
+    w, h = cell_w * cols, cell_h * cols
+    bg_hex, accent_hex, _ = _palette_for_style(style_name)
+    img = Image.new("RGB", (w, h), bg_hex)
+    draw = ImageDraw.Draw(img)
+
+    beats_4 = ["远景建立", "中景冲突", "近景情绪特写", "3秒后反转推进"]
+    beats_9 = [
+        "全景环境", "人物入画", "中景对话",
+        "过肩反打", "表情特写", "道具聚焦",
+        "节奏急切", "3秒后动作", "悬念定格",
+    ]
+    beats = beats_9 if cols == 3 else beats_4
+    r1, g1, b1 = int(bg_hex[1:3], 16), int(bg_hex[3:5], 16), int(bg_hex[5:7], 16)
+    r2, g2, b2 = int(accent_hex[1:3], 16), int(accent_hex[3:5], 16), int(accent_hex[5:7], 16)
+
+    f_num = _get_font(max(22, int(cell_w * 0.065)))
+    f_beat = _get_font(max(20, int(cell_w * 0.052)))
+    f_txt = _get_font(max(16, int(cell_w * 0.036)))
+
+    for idx in range(cols * cols):
+        cx, cy = idx % cols, idx // cols
+        x0, y0 = cx * cell_w, cy * cell_h
+        x1, y1 = x0 + cell_w, y0 + cell_h
+        mix = 0.14 + (idx % 4) * 0.08
+        fill_c = (
+            int(r1 * (1 - mix) + r2 * mix),
+            int(g1 * (1 - mix) + g2 * mix),
+            int(b1 * (1 - mix) + b2 * mix),
+        )
+        draw.rectangle([x0 + 4, y0 + 4, x1 - 4, y1 - 4], fill=fill_c, outline=(255, 255, 255), width=2)
+        draw.rounded_rectangle([x0 + 18, y0 + 18, x0 + 96, y0 + 58], radius=10, fill=(r2, g2, b2))
+        draw.text((x0 + 34, y0 + 24), f"#{idx + 1}", fill="#ffffff", font=f_num)
+        draw.text((x0 + 24, y0 + int(cell_h * 0.42)), beats[idx], fill="#ffffff", font=f_beat)
+        snippet = (prompt or title or "分镜推演画面").strip()[:28]
+        for li, line in enumerate(_wrap_text(draw, snippet, f_txt, cell_w - 48)[:2]):
+            draw.text((x0 + 24, y0 + int(cell_h * 0.56) + li * 28), line, fill="#e5e7eb", font=f_txt)
+
+    filename = f"grid_{uuid.uuid4().hex[:12]}.png"
+    out_path = STORAGE_DIR / "images" / filename
+    img.save(out_path, format="PNG")
+    return f"/media/images/{filename}"
+
+
+def split_grid_cell_image(image_rel_url: str, grid_size: int = 4, cell_index: int = 0) -> str:
+    """用 Pillow 无损裁切四宫格/九宫格中的指定分镜格，并平滑放大保存为独立高清首帧图。"""
+    src = safe_media_path(image_rel_url)
+    if not src.exists():
+        raise FileNotFoundError("找不到宫格原图文件")
+    cols = 3 if grid_size == 9 else 2
+    idx = max(0, min(cols * cols - 1, int(cell_index)))
+    cx, cy = idx % cols, idx // cols
+
+    with Image.open(src) as im:
+        im = im.convert("RGB")
+        w, h = im.size
+        cw, ch = w / cols, h / cols
+        # 略微内缩 1.5% 避开宫格分隔白线/黑线
+        mx, my = cw * 0.015, ch * 0.015
+        box = (
+            int(round(cx * cw + mx)),
+            int(round(cy * ch + my)),
+            int(round((cx + 1) * cw - mx)),
+            int(round((cy + 1) * ch - my)),
+        )
+        cropped = im.crop(box)
+        if cropped.width < 720 and cropped.height < 720:
+            scale = 960 / max(cropped.width, cropped.height)
+            cropped = cropped.resize(
+                (int(cropped.width * scale), int(cropped.height * scale)),
+                Image.Resampling.LANCZOS,
+            )
+        filename = f"crop_{uuid.uuid4().hex[:12]}.png"
+        out_path = STORAGE_DIR / "images" / filename
+        cropped.save(out_path, format="PNG")
     return f"/media/images/{filename}"
 
 
@@ -534,7 +621,7 @@ async def generate_chat_reply(
         "messages": [
             {
                 "role": "system",
-                "content": f"你是 AI 短剧独立画布助手，用简洁中文回答用户并协助优化剧本、提示词与分镜。当前项目状态：{context_summary}",
+                "content": f"你是星幕工坊 AI 导演助手，用简洁中文回答用户并协助优化剧本、提示词与分镜。当前项目状态：{context_summary}",
             },
             {"role": "user", "content": user_message},
         ],

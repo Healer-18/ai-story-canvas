@@ -46,8 +46,8 @@ if not exist "%PY%" (
 "%PY%" -m pip install -r "%ROOT%\backend\requirements.txt" || goto fail
 
 :run
-echo 正在启动 AI 独立画布工作台（端口 %PORT%）...
-start "AI独立画布服务" /min /d "%ROOT%\backend" cmd /k ""%PY%" -m uvicorn app.main:app --host 127.0.0.1 --port %PORT%"
+echo 正在启动星幕工坊（端口 %PORT%）...
+start "星幕工坊服务" /min /d "%ROOT%\backend" cmd /k ""%PY%" -m uvicorn app.main:app --host 127.0.0.1 --port %PORT%"
 
 set /a N=0
 :wait
@@ -81,7 +81,7 @@ popd >nul 2>&1
 exit /b 1
 
 :fail
-echo 启动失败，请查看任务栏中“AI独立画布服务”窗口内的具体报错信息。
+echo 启动失败，请查看任务栏中“星幕工坊服务”窗口内的具体报错信息。
 pause
 popd >nul 2>&1
 exit /b 1

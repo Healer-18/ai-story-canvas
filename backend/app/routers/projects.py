@@ -1,5 +1,6 @@
 import io
 import json
+import re
 import uuid
 from pathlib import Path
 from typing import Optional
@@ -14,10 +15,12 @@ from ..config import (
     STORAGE_DIR,
     cleanup_media_files,
 )
-from ..db import Asset, ChatMessage, ExportJob, LibraryItem, ModelConfig, Project, Shot, get_db
+from ..db import Asset, ChatMessage, ExportJob, LibraryItem, ModelConfig, Project, Shot, WorkflowTemplate, get_db
 from ..providers import DEFAULT_STYLES, generate_chat_reply, parse_script_with_model
 from ..schemas import (
+    BatchGenerateRequest,
     ChatSendRequest,
+    GridGenerateRequest,
     ProjectCreate,
     ProjectUpdate,
     ScriptParseRequest,
@@ -374,6 +377,107 @@ def confirm_style(project_id: int, payload: StyleConfirmRequest, db: Session = D
     return get_project_detail(p.id, db)
 
 
+async def _try_execute_canvas_agent_command(project: Project, content: str, db: Session) -> Optional[str]:
+    """AI 导演智能体画布直操引擎：识别自然语言导演指令并直接修改画布、分镜、连线与生成任务。"""
+    text = content.strip()
+    assets = db.query(Asset).filter(Asset.project_id == project.id).all()
+    shots = db.query(Shot).filter(Shot.project_id == project.id).order_by(Shot.order_index.asc(), Shot.id.asc()).all()
+
+    # 1. 创建四宫格 / 九宫格选镜节点
+    if any(k in text for k in ("四宫格", "九宫格", "4宫格", "9宫格", "选镜板")):
+        from .canvas import generate_canvas_grid
+
+        grid_size = 9 if ("九宫格" in text or "9宫格" in text) else 4
+        # 自动挑选提到的角色或场景参考图
+        ref_urls = [a.image_url for a in assets if a.name and a.name in text and a.image_url][:3]
+        res = await generate_canvas_grid(
+            project.id,
+            GridGenerateRequest(
+                prompt=text,
+                title=f"AI 导演·{'九' if grid_size == 9 else '四'}宫格选镜",
+                grid_size=grid_size,
+                ref_image_urls=ref_urls,
+            ),
+            db,
+        )
+        return f"✅ 已直接在画布为你生成「{res['asset']['name']}」节点！切换到「画布」点开该节点，即可点击任意一格免费无损切出高清首帧。"
+
+    # 2. 拆镜 / 新增分镜（支持同时拆成远景+特写等多镜，并自动关联提到的资产）
+    if any(k in text for k in ("加一镜", "加一个", "新增分镜", "增加分镜", "拆成", "拆为")):
+        if "分镜" in text or "镜" in text or "特写" in text or "远景" in text or "中景" in text:
+            mentioned_ids = [a.id for a in assets if a.name and a.name in text and a.asset_type in ("character", "scene", "prop")]
+            if not mentioned_ids:
+                mentioned_ids = [a.id for a in assets if a.asset_type in ("character", "scene")][:2]
+            shot_types = [st for st in ("远景", "全景", "中景", "近景", "特写", "过肩反打") if st in text]
+            if not shot_types:
+                shot_types = ["特写" if "特写" in text else "中景"]
+
+            created_names = []
+            base_idx = len(shots)
+            for i, st in enumerate(shot_types[:3], start=1):
+                s = Shot(
+                    project_id=project.id,
+                    order_index=base_idx + i,
+                    title=f"分镜 {base_idx + i:02d} ({st})",
+                    shot_type=st,
+                    duration_sec=3.5 if st == "特写" else 4.5,
+                    dialogue=re.sub(r"^(请|帮我)?(新增|加一个|加一镜|增加)?(分镜|镜头)?[：:\s]*", "", text)[:80],
+                    visual_prompt=f"{st}镜头，{text}，电影级构图与光影",
+                    camera_motion="缓慢推近" if st in ("特写", "近景") else "轻微横移",
+                    linked_asset_ids_json=json.dumps(mentioned_ids, ensure_ascii=False),
+                )
+                db.add(s)
+                created_names.append(s.title)
+            db.commit()
+            linked_names = [a.name for a in assets if a.id in mentioned_ids]
+            return (
+                f"✅ 已直接为你操作画布与分镜板：新增 {len(created_names)} 个分镜（{'、'.join(created_names)}）"
+                + (f"，并自动连线关联资产：{'、'.join(linked_names)}" if linked_names else "")
+                + "。"
+            )
+
+    # 3. 关联 / 连线资产到指定分镜
+    if any(k in text for k in ("关联到", "连线到", "连到第", "绑定到第")) and shots:
+        m = re.search(r"第\s*(\d+)\s*镜", text)
+        target_idx = (int(m.group(1)) - 1) if m else 0
+        target_shot = shots[max(0, min(len(shots) - 1, target_idx))]
+        if any(k in text for k in ("全员", "所有角色", "全部角色")):
+            add_ids = [a.id for a in assets if a.asset_type == "character"]
+        elif any(k in text for k in ("全部资产", "所有资产")):
+            add_ids = [a.id for a in assets if a.asset_type in ("character", "scene", "prop")]
+        else:
+            add_ids = [a.id for a in assets if a.name and a.name in text]
+        if add_ids:
+            cur = json.loads(target_shot.linked_asset_ids_json or "[]")
+            for aid in add_ids:
+                if aid not in cur:
+                    cur.append(aid)
+            target_shot.linked_asset_ids_json = json.dumps(cur, ensure_ascii=False)
+            db.commit()
+            names = [a.name for a in assets if a.id in add_ids]
+            return f"✅ 已直接为你拉线关联：将「{'、'.join(names)}」连入「{target_shot.title}」，画布与分镜板已实时同步！"
+
+    # 4. 一键套用工作流模板
+    if any(k in text for k in ("套用模板", "应用模板", "加载模板", "工作流模板")):
+        from .canvas import apply_workflow_template
+
+        tpls = db.query(WorkflowTemplate).order_by(WorkflowTemplate.id.asc()).all()
+        if tpls:
+            chosen = next((t for t in tpls if t.name in text), tpls[0])
+            res = apply_workflow_template(project.id, chosen.id, db)
+            return f"✅ 已在画布上为你展开模板「{chosen.name}」（新增 {res['created_count']} 个打组节点与连线），切到「画布」即可查看并一键连跑！"
+
+    # 5. 一键批量生成
+    if any(k in text for k in ("批量生成资产", "批量生图", "批量生首帧", "批量配音")):
+        from .assets import batch_generate
+
+        target = "shots_audio" if "配音" in text else ("shots_image" if "首帧" in text else "assets")
+        res = await batch_generate(project.id, BatchGenerateRequest(target=target, only_missing=True), db)
+        return f"✅ 已直接执行批量任务：成功 {res['ok_count']} 项，失败 {res['fail_count']} 项，结果已同步画布。"
+
+    return None
+
+
 @router.post("/{project_id}/chat")
 async def send_chat(project_id: int, payload: ChatSendRequest, db: Session = Depends(get_db)):
     p = db.query(Project).filter(Project.id == project_id).first()
@@ -385,6 +489,13 @@ async def send_chat(project_id: int, payload: ChatSendRequest, db: Session = Dep
 
     db.add(ChatMessage(project_id=p.id, role="user", content=content, message_type="text"))
     db.commit()
+
+    # 优先识别 AI 导演直操画布指令（人机双入口）
+    agent_reply = await _try_execute_canvas_agent_command(p, content, db)
+    if agent_reply:
+        db.add(ChatMessage(project_id=p.id, role="assistant", content=agent_reply, message_type="text"))
+        db.commit()
+        return get_project_detail(p.id, db)
 
     if payload.auto_parse_if_long and len(content) >= 60 and ("：" in content or ":" in content or "场景" in content or "\n" in content):
         return await parse_script(

@@ -27,30 +27,47 @@ import { ModelManagerModal } from './components/ModelManagerModal'
 import { RightAgentPanel } from './components/RightAgentPanel'
 import { StoryboardView } from './components/StoryboardView'
 import { StudioView } from './components/StudioView'
-import type { ActiveView, LibraryItem, ModelConfig, ModelPreset, Project, ProjectDetail } from './types'
+import type { ActiveView, AppTheme, LibraryItem, ModelConfig, ModelPreset, Project, ProjectDetail } from './types'
 
-const BrandLogoY: React.FC<{ className?: string }> = ({ className = 'h-9 w-9' }) => (
+const BrandLogoStarCurtain: React.FC<{ className?: string }> = ({ className = 'h-9 w-9' }) => (
   <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" className={className}>
     <defs>
-      <linearGradient id="brand-y-grad" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
-        <stop stopColor="#14B8A6" />
-        <stop offset="0.5" stopColor="#3B82F6" />
+      <linearGradient id="xm-bg" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#0E1528" />
+        <stop offset="1" stopColor="#070A13" />
+      </linearGradient>
+      <linearGradient id="xm-grad" x1="2" y1="2" x2="38" y2="38" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#2DD4BF" />
+        <stop offset="0.5" stopColor="#38BDF8" />
         <stop offset="1" stopColor="#A855F7" />
       </linearGradient>
+      <radialGradient id="xm-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(20 20) rotate(45) scale(15)">
+        <stop stopColor="#38BDF8" stopOpacity="0.42" />
+        <stop offset="0.6" stopColor="#A855F7" stopOpacity="0.16" />
+        <stop offset="1" stopColor="#070A13" stopOpacity="0" />
+      </radialGradient>
+      <linearGradient id="xm-star" x1="12" y1="10" x2="28" y2="30" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#FFFFFF" />
+        <stop offset="0.55" stopColor="#E0F2FE" />
+        <stop offset="1" stopColor="#5EEAD4" />
+      </linearGradient>
     </defs>
-    <rect width="40" height="40" rx="11" fill="#0B0F1A" />
-    <rect x="0.85" y="0.85" width="38.3" height="38.3" rx="10.15" stroke="url(#brand-y-grad)" strokeOpacity="0.8" strokeWidth="1.6" />
+    {/* 深空圆角底板与极光描边 */}
+    <rect width="40" height="40" rx="11" fill="url(#xm-bg)" />
+    <circle cx="20" cy="20" r="15" fill="url(#xm-glow)" />
+    <rect x="0.85" y="0.85" width="38.3" height="38.3" rx="10.15" stroke="url(#xm-grad)" strokeOpacity="0.82" strokeWidth="1.5" />
+    {/* 电影宽银幕取景框（幕） */}
+    <rect x="6.5" y="10.6" width="27" height="18.8" rx="4.5" fill="#0B1120" fillOpacity="0.55" stroke="url(#xm-grad)" strokeWidth="1.65" />
+    {/* 柔和极光星轨 */}
+    <path d="M9.6 25.4C13.8 20.2 21.8 16.2 30.2 14.6" stroke="url(#xm-grad)" strokeWidth="1.35" strokeLinecap="round" strokeOpacity="0.7" />
+    {/* 破框璀璨四角星芒（星） */}
     <path
-      d="M12.2 11.4C14.8 15.2 17.6 18.2 20 20.6C22.4 18.2 25.2 15.2 27.8 11.4"
-      stroke="url(#brand-y-grad)"
-      strokeWidth="3.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      d="M20 8.8C20.7 15.2 24.8 19.3 31.2 20C24.8 20.7 20.7 24.8 20 31.2C19.3 24.8 15.2 20.7 8.8 20C15.2 19.3 19.3 15.2 20 8.8Z"
+      fill="url(#xm-star)"
     />
-    <path d="M20 20.4V29.4" stroke="url(#brand-y-grad)" strokeWidth="3.6" strokeLinecap="round" />
-    <circle cx="12.2" cy="11.4" r="2.1" fill="#FFFFFF" />
-    <circle cx="27.8" cy="11.4" r="2.1" fill="#38BDF8" />
-    <circle cx="20" cy="29.4" r="1.9" fill="#E9D5FF" />
+    {/* 伴星与星尘点缀 */}
+    <path d="M28.6 12.2L29.2 13.8L30.8 14.4L29.2 15L28.6 16.6L28 15L26.4 14.4L28 13.8L28.6 12.2Z" fill="#FDE68A" />
+    <circle cx="11.6" cy="25.2" r="1.2" fill="#C084FC" />
   </svg>
 )
 
@@ -67,7 +84,17 @@ export function App() {
   const [toast, setToast] = useState<{ text: string; isErr?: boolean } | null>(null)
   const [rightOpen, setRightOpen] = useState(true)
   const [hideTip, setHideTip] = useState(false)
+  const [theme, setTheme] = useState<AppTheme>(() => {
+    const saved = localStorage.getItem('xingmu_theme')
+    if (saved === 'aurora' || saved === 'noir-gold' || saved === 'daylight') return saved
+    return 'aurora'
+  })
   const toastTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme)
+    localStorage.setItem('xingmu_theme', theme)
+  }, [theme])
 
   useEffect(() => {
     const start = () => {
@@ -207,13 +234,16 @@ export function App() {
       {/* 左侧专业创作工具栏（电影工作室风格纤细导航轨） */}
       <aside className="glass-panel z-30 flex w-[74px] shrink-0 flex-col items-center justify-between border-r border-line py-3.5">
         <div className="flex flex-col items-center gap-5">
-          {/* 专属极光流带 Y 品牌图标 */}
+          {/* 专属极光流带 Y 品牌图标与名称 */}
           <button
             onClick={() => setView('assets')}
-            title="AI 独立画布工作台"
-            className="group relative flex h-10 w-10 items-center justify-center rounded-xl transition hover:scale-105"
+            title="星幕工坊 · AI 短剧创作工作台"
+            className="group relative flex flex-col items-center gap-1 transition hover:scale-105"
           >
-            <BrandLogoY className="h-10 w-10 shadow-glow" />
+            <BrandLogoStarCurtain className="h-10 w-10 shadow-glow" />
+            <span className="bg-gradient-to-r from-teal-200 via-sky-200 to-violet-200 bg-clip-text text-[10px] font-bold tracking-wider text-transparent">
+              星幕工坊
+            </span>
           </button>
 
           <div className="h-px w-8 bg-line" />
@@ -344,8 +374,33 @@ export function App() {
             )}
           </div>
 
-          {/* 右侧：模型调度与 AI 助手开关 */}
-          <div className="flex shrink-0 items-center gap-2.5 text-xs">
+          {/* 右侧：右上角一键换肤（极光 / 黑金 / 白昼）+ 模型调度 + AI 助手开关 */}
+          <div className="flex shrink-0 items-center gap-2 text-xs">
+            <div
+              className="hidden items-center gap-0.5 rounded-full border border-line bg-white/[0.04] p-0.5 sm:inline-flex"
+              title="一键换肤：极光星幕 / 黑金片场 / 极简画廊"
+            >
+              {(
+                [
+                  { id: 'aurora', label: '极光', dot: 'bg-gradient-to-tr from-teal-400 via-sky-400 to-violet-400' },
+                  { id: 'noir-gold', label: '黑金', dot: 'bg-gradient-to-tr from-amber-300 to-yellow-600' },
+                  { id: 'daylight', label: '白昼', dot: 'bg-[#f4f3ee] ring-1 ring-gray-400' },
+                ] as const
+              ).map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => setTheme(t.id)}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] transition ${
+                    theme === t.id
+                      ? 'bg-sky-500/20 font-semibold text-white ring-1 ring-sky-400/45'
+                      : 'text-gray-400 hover:text-white'
+                  }`}
+                >
+                  <span className={`h-2.5 w-2.5 rounded-full ${t.dot}`} />
+                  {t.label}
+                </button>
+              ))}
+            </div>
             <button
               onClick={() => setModelsOpen(true)}
               className="inline-flex items-center gap-2 rounded-full border border-sky-400/30 bg-gradient-to-r from-teal-500/15 via-sky-500/15 to-violet-500/15 px-3.5 py-1.5 font-medium text-sky-100 transition hover:border-sky-300/50 hover:brightness-110"
@@ -446,6 +501,8 @@ export function App() {
                 projectId={detail.project.id}
                 refreshToken={refreshToken}
                 models={models}
+                shots={detail.shots}
+                theme={theme}
                 onRefresh={refreshAll}
                 onSwitchView={setView}
                 onToast={showToast}

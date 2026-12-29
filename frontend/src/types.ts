@@ -20,7 +20,40 @@ export interface Project {
   updated_at: string
 }
 
-export type AssetType = 'character' | 'scene' | 'prop' | 'text' | 'image' | 'video' | 'audio' | 'script'
+export type AppTheme = 'aurora' | 'noir-gold' | 'daylight'
+
+export type AssetType =
+  | 'character'
+  | 'scene'
+  | 'prop'
+  | 'text'
+  | 'image'
+  | 'video'
+  | 'audio'
+  | 'script'
+  | 'camera3d'
+  | 'storyboard_grid'
+
+export interface CanvasGroup {
+  id: string
+  label: string
+  x: number
+  y: number
+  width: number
+  height: number
+  color: string
+  node_ids: string[]
+}
+
+export interface WorkflowTemplate {
+  id: number
+  name: string
+  description: string
+  category: string
+  nodes: any[]
+  edges: any[]
+  created_at: string
+}
 
 export interface HistoryEntry {
   url: string

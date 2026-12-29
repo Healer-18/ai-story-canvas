@@ -8,6 +8,10 @@
   box-sizing: border-box;
 }
 
+/* =========================================================
+   星幕工坊 · 三套内置设计风格（A 极光星幕 / B 黑金片场 / C 极简画廊）
+   ========================================================= */
+
 body {
   margin: 0;
   font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -19,9 +23,10 @@ body {
   color: #f4f6fb;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
+  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
-/* 电影级黑曜石磨砂玻璃材质 */
+/* 模版 A · 极光星幕（默认） */
 .glass-panel {
   background: rgba(11, 13, 20, 0.78);
   backdrop-filter: blur(22px);
@@ -40,7 +45,6 @@ body {
   border-color: rgba(255, 255, 255, 0.16);
 }
 
-/* 极光流光主按钮（与品牌 Y 图标三色渐变呼应） */
 .btn-aurora {
   background: linear-gradient(135deg, #14b8a6 0%, #3b82f6 52%, #8b5cf6 100%);
   color: #ffffff;
@@ -68,13 +72,232 @@ body {
   transform: none;
 }
 
-/* 暗房点阵舞台背景 */
 .studio-stage {
   background-color: #07090f;
   background-image:
     radial-gradient(circle at 50% 25%, rgba(59, 130, 246, 0.1), transparent 62%),
     radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px);
   background-size: 100% 100%, 22px 22px;
+}
+
+/* =========================================================
+   模版 B · 黑金片场（达芬奇工业炭黑 + 香槟金）
+   ========================================================= */
+[data-theme='noir-gold'] body {
+  background-color: #0a0908;
+  background-image:
+    radial-gradient(ellipse 65% 36% at 20% -8%, rgba(212, 175, 55, 0.12), transparent 68%),
+    radial-gradient(ellipse 50% 35% at 85% 5%, rgba(180, 128, 36, 0.09), transparent 72%);
+  color: #f6f2e9;
+}
+
+[data-theme='noir-gold'] .bg-canvas {
+  background-color: #0a0908 !important;
+}
+
+[data-theme='noir-gold'] .glass-panel {
+  background: rgba(17, 16, 14, 0.88);
+  border-color: rgba(212, 175, 55, 0.18) !important;
+}
+
+[data-theme='noir-gold'] .glass-card {
+  background: linear-gradient(180deg, rgba(28, 25, 21, 0.92) 0%, rgba(17, 15, 13, 0.96) 100%);
+  border-color: rgba(212, 175, 55, 0.2) !important;
+  box-shadow:
+    0 18px 40px -20px rgba(0, 0, 0, 0.9),
+    inset 0 1px 0 rgba(243, 210, 122, 0.12);
+}
+
+[data-theme='noir-gold'] .glass-card:hover {
+  border-color: rgba(243, 210, 122, 0.42) !important;
+}
+
+[data-theme='noir-gold'] .btn-aurora {
+  background: linear-gradient(135deg, #f5df98 0%, #d4af37 58%, #b7861f 100%) !important;
+  color: #141007 !important;
+  box-shadow:
+    0 8px 24px -6px rgba(212, 175, 55, 0.45),
+    inset 0 1px 0 rgba(255, 250, 224, 0.5);
+}
+
+[data-theme='noir-gold'] .studio-stage {
+  background-color: #0d0c0a;
+  background-image:
+    radial-gradient(circle at 50% 25%, rgba(212, 175, 55, 0.09), transparent 62%),
+    radial-gradient(rgba(212, 175, 55, 0.09) 1px, transparent 1px);
+}
+
+[data-theme='noir-gold'] .react-flow__background {
+  background-color: #0a0908 !important;
+}
+
+[data-theme='noir-gold'] .react-flow__edge-path {
+  stroke: rgba(212, 175, 55, 0.45) !important;
+}
+
+[data-theme='noir-gold'] .react-flow__edge.animated .react-flow__edge-path {
+  stroke: #f3d27a !important;
+}
+
+[data-theme='noir-gold'] .react-flow__controls,
+[data-theme='noir-gold'] .react-flow__minimap {
+  background: rgba(18, 16, 13, 0.95) !important;
+  border-color: rgba(212, 175, 55, 0.24) !important;
+}
+
+/* =========================================================
+   模版 C · 极简画廊（象牙白昼风 · 轻盈高对比）
+   ========================================================= */
+[data-theme='daylight'] body {
+  background-color: #f4f3ee;
+  background-image:
+    radial-gradient(ellipse 65% 40% at 15% 0%, rgba(14, 165, 233, 0.07), transparent 65%),
+    radial-gradient(ellipse 55% 40% at 90% 5%, rgba(99, 102, 241, 0.06), transparent 68%);
+  color: #18181b;
+}
+
+[data-theme='daylight'] .bg-canvas {
+  background-color: #f4f3ee !important;
+  color: #18181b !important;
+}
+
+[data-theme='daylight'] .glass-panel {
+  background: rgba(255, 255, 255, 0.88) !important;
+  border-color: rgba(24, 24, 27, 0.1) !important;
+  color: #18181b;
+}
+
+[data-theme='daylight'] .glass-card {
+  background: #ffffff !important;
+  border-color: rgba(24, 24, 27, 0.11) !important;
+  box-shadow: 0 10px 30px -16px rgba(15, 23, 42, 0.16), 0 1px 2px rgba(15, 23, 42, 0.05) !important;
+  color: #18181b;
+}
+
+[data-theme='daylight'] .glass-card:hover {
+  border-color: rgba(14, 165, 233, 0.38) !important;
+}
+
+[data-theme='daylight'] .btn-aurora {
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #0284c7 100%) !important;
+  color: #ffffff !important;
+  box-shadow: 0 8px 20px -6px rgba(15, 23, 42, 0.35);
+}
+
+[data-theme='daylight'] .studio-stage {
+  background-color: #efeee8 !important;
+  background-image: radial-gradient(rgba(24, 24, 27, 0.12) 1px, transparent 1px) !important;
+  background-size: 20px 20px;
+}
+
+[data-theme='daylight'] .border-line {
+  border-color: rgba(24, 24, 27, 0.11) !important;
+}
+
+[data-theme='daylight'] .border-lineLight {
+  border-color: rgba(24, 24, 27, 0.22) !important;
+}
+
+/* 白昼模式下自动反转深色控件与文字对比度（保留海报暗色遮罩与深色按钮白字） */
+[data-theme='daylight'] .text-white:not(.poster-keep-white):not(.btn-aurora) {
+  color: #18181b !important;
+}
+
+[data-theme='daylight'] .text-gray-100,
+[data-theme='daylight'] .text-gray-200 {
+  color: #27272a !important;
+}
+
+[data-theme='daylight'] .text-gray-300 {
+  color: #3f3f46 !important;
+}
+
+[data-theme='daylight'] .text-gray-400 {
+  color: #52525b !important;
+}
+
+[data-theme='daylight'] .text-gray-500 {
+  color: #71717a !important;
+}
+
+[data-theme='daylight'] .text-sky-100,
+[data-theme='daylight'] .text-sky-200,
+[data-theme='daylight'] .text-teal-200,
+[data-theme='daylight'] .text-violet-100,
+[data-theme='daylight'] .text-amber-100,
+[data-theme='daylight'] .text-emerald-100,
+[data-theme='daylight'] .text-emerald-200 {
+  color: #0f172a !important;
+}
+
+[data-theme='daylight'] input,
+[data-theme='daylight'] textarea,
+[data-theme='daylight'] select {
+  background-color: #f8f8f5 !important;
+  color: #18181b !important;
+  border-color: rgba(24, 24, 27, 0.16) !important;
+}
+
+[data-theme='daylight'] select option {
+  background-color: #ffffff;
+  color: #18181b;
+}
+
+[data-theme='daylight'] .bg-\[\#0b0e16\],
+[data-theme='daylight'] .bg-\[\#090c14\],
+[data-theme='daylight'] .bg-\[\#0d1018\],
+[data-theme='daylight'] .bg-\[\#0d1018\]\/80,
+[data-theme='daylight'] .bg-\[\#0e111b\]\/95,
+[data-theme='daylight'] .bg-\[\#090d17\],
+[data-theme='daylight'] .bg-\[\#06080f\],
+[data-theme='daylight'] .bg-\[\#06080e\] {
+  background-color: #ffffff !important;
+}
+
+[data-theme='daylight'] .bg-white\/\[0\.03\],
+[data-theme='daylight'] .bg-white\/\[0\.04\],
+[data-theme='daylight'] .bg-white\/\[0\.05\],
+[data-theme='daylight'] .bg-white\/\[0\.06\],
+[data-theme='daylight'] .bg-white\/\[0\.08\],
+[data-theme='daylight'] .bg-white\/10 {
+  background-color: rgba(24, 24, 27, 0.05) !important;
+}
+
+[data-theme='daylight'] .poster-keep-white,
+[data-theme='daylight'] .poster-keep-white * {
+  color: #ffffff !important;
+}
+
+[data-theme='daylight'] .react-flow__background {
+  background-color: #f4f3ee !important;
+}
+
+[data-theme='daylight'] .react-flow__controls {
+  border-color: rgba(24, 24, 27, 0.14) !important;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12) !important;
+}
+
+[data-theme='daylight'] .react-flow__controls button {
+  background: #ffffff !important;
+  color: #18181b !important;
+  border-bottom: 1px solid rgba(24, 24, 27, 0.08) !important;
+}
+
+[data-theme='daylight'] .react-flow__minimap {
+  background: rgba(255, 255, 255, 0.94) !important;
+  border-color: rgba(24, 24, 27, 0.14) !important;
+}
+
+[data-theme='daylight'] .react-flow__edge-path {
+  stroke: rgba(15, 23, 42, 0.36) !important;
+}
+
+[data-theme='daylight'] .react-flow__edge.animated .react-flow__edge-path {
+  stroke: #0284c7 !important;
+}
+
+[data-theme='daylight'] ::-webkit-scrollbar-thumb {
+  background: rgba(24, 24, 27, 0.18);
 }
 
 /* 细腻滚动条 */

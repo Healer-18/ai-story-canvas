@@ -217,8 +217,38 @@ export const RightAgentPanel: React.FC<Props> = ({ project, messages, models, on
         )}
       </div>
 
-      {/* 底部输入控制区 */}
+      {/* 底部输入控制区（含 AI 导演直操画布快捷指令） */}
       <div className="border-t border-line p-3">
+        <div className="mb-2 flex flex-wrap gap-1">
+          {[
+            { label: '+ 特写分镜', cmd: '加一个特写分镜，突出人物眼神冲突' },
+            { label: '四宫格选镜', cmd: '生成四宫格选镜板' },
+            { label: '全员连第1镜', cmd: '把全员关联到第1镜' },
+            { label: '套用模板', cmd: '套用工作流模板' },
+          ].map((q) => (
+            <button
+              key={q.label}
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                try {
+                  await api.sendChat(project.id, {
+                    content: q.cmd,
+                    model_config_id: selectedLlmId ? Number(selectedLlmId) : null,
+                  })
+                  await onUpdated()
+                } catch (err: any) {
+                  onToast(err.message || '执行失败', true)
+                } finally {
+                  setBusy(false)
+                }
+              }}
+              className="rounded-full border border-line bg-white/[0.04] px-2.5 py-0.5 text-[10px] text-gray-300 transition hover:border-sky-400/50 hover:text-white disabled:opacity-50"
+            >
+              {q.label}
+            </button>
+          ))}
+        </div>
         <div className="rounded-2xl border border-line bg-[#090c14] p-2.5 transition focus-within:border-sky-400/55">
           <textarea
             rows={3}

@@ -42,6 +42,8 @@ const TYPE_META: Record<AssetType, { label: string; dot: string; badge: string }
   video: { label: '视频', dot: 'bg-violet-400', badge: 'bg-violet-500/25 text-violet-200 border-violet-400/35' },
   audio: { label: '音频', dot: 'bg-amber-400', badge: 'bg-amber-500/25 text-amber-200 border-amber-400/35' },
   script: { label: '剧本', dot: 'bg-amber-300', badge: 'bg-amber-500/20 text-amber-200 border-amber-400/30' },
+  camera3d: { label: '3D机位', dot: 'bg-fuchsia-400', badge: 'bg-fuchsia-500/25 text-fuchsia-200 border-fuchsia-400/35' },
+  storyboard_grid: { label: '宫格选镜', dot: 'bg-teal-400', badge: 'bg-teal-500/25 text-teal-200 border-teal-400/35' },
 }
 
 export const AssetsView: React.FC<Props> = ({
@@ -463,7 +465,7 @@ export const AssetsView: React.FC<Props> = ({
                         </div>
 
                         {/* 底部沉浸式名称与悬浮动作按钮 */}
-                        <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-3.5">
+                        <div className="poster-keep-white absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-3.5">
                           <div className="min-w-0">
                             <div className="truncate text-sm font-semibold text-white drop-shadow">{a.name}</div>
                             <div className="mt-0.5 truncate text-[11px] text-gray-300/80">

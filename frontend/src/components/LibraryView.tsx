@@ -352,7 +352,7 @@ export const LibraryView: React.FC<Props> = ({
                       </div>
                     </div>
 
-                    <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-3.5">
+                    <div className="poster-keep-white absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-3.5">
                       <div className="min-w-0">
                         <div className="truncate text-sm font-semibold text-white drop-shadow">{item.name}</div>
                         <div className="mt-0.5 truncate text-[11px] text-gray-300/80">{item.description || item.prompt || '点击查看详情'}</div>

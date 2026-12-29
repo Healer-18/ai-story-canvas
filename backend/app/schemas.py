@@ -162,6 +162,79 @@ class CanvasPositionsRequest(BaseModel):
     positions: Dict[str, Dict[str, float]]
 
 
+class CanvasEdgeRequest(BaseModel):
+    source: str
+    target: str
+
+
+class CanvasEdgeDeleteRequest(BaseModel):
+    edge_id: str
+
+
+class CanvasGroupItem(BaseModel):
+    id: str
+    label: str = "工作流分组"
+    x: float = 0.0
+    y: float = 0.0
+    width: float = 640.0
+    height: float = 360.0
+    color: str = "sky"
+    node_ids: List[str] = Field(default_factory=list)
+
+
+class CanvasGroupsSaveRequest(BaseModel):
+    groups: List[CanvasGroupItem] = Field(default_factory=list)
+
+
+class CanvasQuickNodeRequest(BaseModel):
+    asset_type: str = "text"  # text | image | video | audio | camera3d | storyboard_grid | shot
+    name: str = ""
+    prompt: str = ""
+    x: float = 420.0
+    y: float = 200.0
+
+
+class CanvasRunDownstreamRequest(BaseModel):
+    start_node_id: str
+    model_config_id: Optional[int] = None
+
+
+class GridGenerateRequest(BaseModel):
+    prompt: str = ""
+    title: str = "四宫格选镜"
+    grid_size: int = 4  # 4 | 9
+    ref_image_url: str = ""
+    ref_image_urls: List[str] = Field(default_factory=list)
+    model_config_id: Optional[int] = None
+    source_node_id: Optional[str] = None
+    canvas_x: Optional[float] = None
+    canvas_y: Optional[float] = None
+
+
+class GridSplitRequest(BaseModel):
+    grid_size: int = 4
+    cell_index: int = 0
+    target_shot_id: Optional[int] = None
+
+
+class ExtrapolateFrameRequest(BaseModel):
+    source_image_url: str
+    direction: str = "next_3s"  # next_3s | prev_3s | reverse_angle
+    prompt: str = ""
+    model_config_id: Optional[int] = None
+    source_node_id: Optional[str] = None
+    canvas_x: Optional[float] = None
+    canvas_y: Optional[float] = None
+
+
+class WorkflowTemplateCreate(BaseModel):
+    name: str
+    description: str = ""
+    category: str = "短剧流水线"
+    nodes: List[Dict[str, Any]] = Field(default_factory=list)
+    edges: List[Dict[str, Any]] = Field(default_factory=list)
+
+
 class ExportCreateRequest(BaseModel):
     resolution: str = "1080x1920"
     burn_subtitles: bool = True
