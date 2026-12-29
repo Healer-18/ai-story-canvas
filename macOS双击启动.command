@@ -47,9 +47,11 @@ fi
 
 PROFILE="${ROOT}/backend/data/_client_profile"
 mkdir -p "${PROFILE}"
-APP_URL="${URL}/?v=3.1.0"
+APP_URL="${URL}/?v=3.1.1"
 
-if [ -d "/Applications/Google Chrome.app" ]; then
+if [ -f "${ROOT}/backend/desktop_shell.py" ] && [ -x "${ROOT}/backend/.venv/bin/python" ] && "${ROOT}/backend/.venv/bin/python" -c "import webview" >/dev/null 2>&1; then
+  nohup "${ROOT}/backend/.venv/bin/python" "${ROOT}/backend/desktop_shell.py" >/dev/null 2>&1 &
+elif [ -d "/Applications/Google Chrome.app" ]; then
   open -na "Google Chrome" --args --user-data-dir="${PROFILE}" --no-first-run --no-default-browser-check --app="${APP_URL}" --new-window >/dev/null 2>&1 &
 elif [ -d "/Applications/Microsoft Edge.app" ]; then
   open -na "Microsoft Edge" --args --user-data-dir="${PROFILE}" --no-first-run --no-default-browser-check --app="${APP_URL}" --new-window >/dev/null 2>&1 &

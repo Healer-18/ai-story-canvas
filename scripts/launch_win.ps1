@@ -1,7 +1,7 @@
 ﻿param(
   [string]$Root = (Split-Path -Parent $PSScriptRoot),
   [int]$Port = 8000,
-  [string]$Version = "3.1.0"
+  [string]$Version = "3.1.1"
 )
 
 $ErrorActionPreference = "SilentlyContinue"
@@ -42,7 +42,7 @@ if (-not (Test-Health $url)) {
 
   $depsOk = $false
   if (Test-Path $py) {
-    & $py -c "import fastapi, uvicorn, sqlalchemy, pydantic, multipart, httpx, PIL, docx, edge_tts, dotenv" *> $null
+    & $py -c "import fastapi, uvicorn, sqlalchemy, pydantic, multipart, httpx, PIL, docx, edge_tts, dotenv, webview" *> $null
     if ($LASTEXITCODE -eq 0) { $depsOk = $true }
   }
 
@@ -101,6 +101,22 @@ if (-not (Test-Health $url)) {
   }
 }
 
+# 优先启动原生无边框一体化桌面窗口（0 白色系统标题栏、0 黑框终端）；失败时回退到独立浏览器窗口
+$shellPy = Join-Path $Root "backend\desktop_shell.py"
+$pyExe = Join-Path $Root "backend\.venv\Scripts\python.exe"
+$pywExe = Join-Path $Root "backend\.venv\Scripts\pythonw.exe"
+$hasWebview = $false
+if ((Test-Path $shellPy) -and (Test-Path $pyExe)) {
+  & $pyExe -c "import webview" *> $null
+  if ($LASTEXITCODE -eq 0) { $hasWebview = $true }
+}
+
+if ($hasWebview) {
+  $guiRunner = if (Test-Path $pywExe) { $pywExe } else { $pyExe }
+  Start-Process -FilePath $guiRunner -ArgumentList @($shellPy) -WorkingDirectory (Join-Path $Root "backend")
+  exit 0
+}
+
 $profileDir = Join-Path $Root "backend\data\_client_profile"
 New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
 $appUrl = "$url/?v=$Version"
@@ -129,28 +145,3 @@ foreach ($b in $browsers) {
 if (-not $launched) {
   Start-Process $appUrl
 }
-
-# 强制为独立客户端窗口启用 Windows 原生沉浸深色标题栏，彻底消除刺眼白条
-try {
-  Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-public static class XingMuDwm {
-  [DllImport("dwmapi.dll")]
-  public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
-}
-"@ -ErrorAction SilentlyContinue
-  $dark = 1
-  $captionColor = 0x0013100E # BGR 对应 #0E1013
-  for ($w = 0; $w -lt 16; $w++) {
-    Start-Sleep -Milliseconds 350
-    $wins = Get-Process -Name msedge,chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like "*星幕工坊*" }
-    if ($wins) {
-      foreach ($win in $wins) {
-        [XingMuDwm]::DwmSetWindowAttribute($win.MainWindowHandle, 20, [ref]$dark, 4) | Out-Null
-        [XingMuDwm]::DwmSetWindowAttribute($win.MainWindowHandle, 35, [ref]$captionColor, 4) | Out-Null
-      }
-      break
-    }
-  }
-} catch {}

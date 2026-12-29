@@ -11,6 +11,7 @@ import {
   GitBranch,
   Home,
   LayoutGrid,
+  Minus,
   Palette,
   PanelRightClose,
   PanelRightOpen,
@@ -19,6 +20,7 @@ import {
   Repeat2,
   ScanText,
   Search,
+  Square,
   Trash2,
   Wand2,
   X,
@@ -126,8 +128,16 @@ export function App() {
   const [refreshToken, setRefreshToken] = useState(0)
   const [toast, setToast] = useState<{ text: string; isErr?: boolean } | null>(null)
   const [rightOpen, setRightOpen] = useState(false)
+  const [inDesktopShell, setInDesktopShell] = useState(() => Boolean((window as any).pywebview?.api))
   const [theme, setTheme] = useState<AppTheme>(() => normalizeTheme(localStorage.getItem('xingmu_theme')))
   const toastTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    const syncShell = () => setInDesktopShell(Boolean((window as any).pywebview?.api))
+    syncShell()
+    window.addEventListener('pywebviewready', syncShell)
+    return () => window.removeEventListener('pywebviewready', syncShell)
+  }, [])
 
   const showToast = useCallback((text: string, isErr = false) => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
@@ -382,37 +392,45 @@ export function App() {
           </nav>
         </div>
 
-        {/* 全站唯一「更新」快捷入口（顶栏不再重复） */}
+        {/* 全站唯一「更新」快捷入口（仅在真正发现新版本时亮起绿点） */}
         <button
           onClick={() => setUpdateOpen(true)}
           title={
             updateInfo?.has_update
               ? `发现新版本 v${updateInfo.latest_version}（点击无损覆盖更新）`
-              : `软件更新中心（当前 v${updateInfo?.current_version || '3.1.0'}）`
+              : `软件更新中心（当前已是最新 v${updateInfo?.current_version || '3.1.1'}）`
           }
           className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-white/[0.04] text-gray-300 transition hover:border-lineLight hover:text-white"
         >
           <ArrowUpCircle className={`h-[18px] w-[18px] ${updateInfo?.has_update ? 'text-emerald-400' : ''}`} />
-          <span
-            className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full ring-2"
-            style={{
-              backgroundColor: updateInfo?.has_update ? '#34d399' : '#6ee7b7',
-              ['--tw-ring-color' as any]: 'var(--xm-rail)',
-            }}
-          />
+          {updateInfo?.has_update && (
+            <span
+              className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-emerald-400 ring-2"
+              style={{ ['--tw-ring-color' as any]: 'var(--xm-rail)' }}
+            />
+          )}
         </button>
       </aside>
 
       {/* 右侧主区域 */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* 极简去重顶栏（右侧仅保留：5 色切换 / 唯一模型按钮 / AI 导演） */}
-        <header className="glass-panel z-20 flex h-[56px] shrink-0 items-center justify-between gap-3 border-b border-line px-5">
+        {/* 一体化极简顶栏（桌面端无边框可拖拽，右侧无缝嵌入最小化/最大化/关闭三键） */}
+        <header
+          className={`glass-panel z-20 flex h-[56px] shrink-0 items-center justify-between gap-3 border-b border-line px-5 ${
+            inDesktopShell ? 'pywebview-drag-region select-none pr-2' : ''
+          }`}
+          onDoubleClick={(e) => {
+            if (inDesktopShell && (e.target as HTMLElement).closest('button, select, input') == null) {
+              ;(window as any).pywebview?.api?.toggle_maximize?.()
+            }
+          }}
+        >
           <div className="flex min-w-0 items-center gap-2.5 text-xs">
             <span className="font-semibold tracking-tight text-white">星幕工坊</span>
             <span className="text-gray-500">/</span>
             <span className="font-medium text-gray-300 whitespace-nowrap">{VIEW_LABELS[view]}</span>
 
-            {project && view !== 'home' && view !== 'extensions' && (
+            {project && view !== 'home' && view !== 'extensions' && view !== 'remake' && view !== 'prompt_lab' && (
               <div className="ml-2 hidden items-center gap-1 rounded-full border border-line bg-white/[0.03] px-1 py-0.5 lg:flex">
                 <select
                   value={activeProjectId ?? ''}
@@ -502,6 +520,33 @@ export function App() {
               {rightOpen ? <PanelRightClose className="h-3.5 w-3.5" /> : <PanelRightOpen className="h-3.5 w-3.5" />}
               <span>{rightOpen ? '收起导演' : 'AI 导演'}</span>
             </button>
+
+            {/* 无边框原生桌面窗口控制三键（仅在桌面客户端壳内显示） */}
+            {inDesktopShell && (
+              <div className="ml-1.5 flex items-center gap-0.5 border-l border-line pl-2">
+                <button
+                  onClick={() => (window as any).pywebview?.api?.minimize?.()}
+                  title="最小化"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 transition hover:bg-white/[0.08] hover:text-white"
+                >
+                  <Minus className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  onClick={() => (window as any).pywebview?.api?.toggle_maximize?.()}
+                  title="最大化 / 还原"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 transition hover:bg-white/[0.08] hover:text-white"
+                >
+                  <Square className="h-3 w-3" />
+                </button>
+                <button
+                  onClick={() => (window as any).pywebview?.api?.close?.()}
+                  title="关闭窗口"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 transition hover:bg-red-500/85 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
           </div>
         </header>
 
