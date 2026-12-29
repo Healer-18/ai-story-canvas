@@ -8,6 +8,8 @@ interface Props {
   assets: Asset[]
   models: ModelConfig[]
   defaultAspectRatio: string
+  initialPrompt?: string
+  onConsumedInitialPrompt?: () => void
   onRefresh: () => Promise<void>
   onToast: (t: string, isErr?: boolean) => void
 }
@@ -22,7 +24,16 @@ const MODES: { key: StudioMode; label: string; desc: string }[] = [
   { key: 'lipsync', label: 'Muse 对口型', desc: '本地 MuseTalk v1.5 音频驱动真人口型' },
 ]
 
-export const StudioView: React.FC<Props> = ({ projectId, assets, models, defaultAspectRatio, onRefresh, onToast }) => {
+export const StudioView: React.FC<Props> = ({
+  projectId,
+  assets,
+  models,
+  defaultAspectRatio,
+  initialPrompt,
+  onConsumedInitialPrompt,
+  onRefresh,
+  onToast,
+}) => {
   const [mode, setMode] = useState<StudioMode>('text_to_image')
   const [title, setTitle] = useState('自由创作素材')
   const [prompt, setPrompt] = useState('')
@@ -45,6 +56,13 @@ export const StudioView: React.FC<Props> = ({ projectId, assets, models, default
     setResult(null)
     setAspectRatio(defaultAspectRatio || '9:16')
   }, [projectId, defaultAspectRatio])
+
+  useEffect(() => {
+    if (initialPrompt && initialPrompt.trim()) {
+      setPrompt(initialPrompt)
+      onConsumedInitialPrompt?.()
+    }
+  }, [initialPrompt, onConsumedInitialPrompt])
 
   const isLipsync = mode === 'lipsync'
   const isVideo = mode === 'text_to_video' || mode === 'image_to_video' || isLipsync

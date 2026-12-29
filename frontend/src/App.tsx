@@ -16,6 +16,8 @@ import {
   PanelRightOpen,
   Pencil,
   Plus,
+  Repeat2,
+  ScanText,
   Search,
   Trash2,
   Wand2,
@@ -30,6 +32,8 @@ import { ExtensionsView } from './components/ExtensionsView'
 import { HomeView } from './components/HomeView'
 import { LibraryView } from './components/LibraryView'
 import { ModelManagerModal } from './components/ModelManagerModal'
+import { PromptLabView } from './components/PromptLabView'
+import { RemakeView } from './components/RemakeView'
 import { RightAgentPanel } from './components/RightAgentPanel'
 import { StoryboardView } from './components/StoryboardView'
 import { StudioView } from './components/StudioView'
@@ -56,6 +60,8 @@ const THEMES: { id: AppTheme; label: string; dot: string }[] = [
 
 const VIEW_LABELS: Record<ActiveView, string> = {
   home: '创作首页',
+  remake: '爆款复刻',
+  prompt_lab: '提示词生成器',
   assets: '资产与声音',
   library: '公共素材库',
   canvas: '双模画布',
@@ -110,6 +116,7 @@ export function App() {
   const [libraryItems, setLibraryItems] = useState<LibraryItem[]>([])
   const [view, setView] = useState<ActiveView>('home')
   const [canvasIntent, setCanvasIntent] = useState<CanvasLaunchIntent>(null)
+  const [studioPrefillPrompt, setStudioPrefillPrompt] = useState('')
   const [modelsOpen, setModelsOpen] = useState(false)
   const [updateOpen, setUpdateOpen] = useState(false)
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckInfo | null>(null)
@@ -134,6 +141,20 @@ export function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
     localStorage.setItem('xingmu_theme', theme)
+    const themeColors: Record<AppTheme, string> = {
+      obsidian: '#0E1013',
+      'noir-gold': '#100E0C',
+      jade: '#091417',
+      paper: '#FAF9F6',
+      glacier: '#F9FAFC',
+    }
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+    if (!meta) {
+      meta = document.createElement('meta')
+      meta.name = 'theme-color'
+      document.head.appendChild(meta)
+    }
+    meta.content = themeColors[theme]
   }, [theme])
 
   useEffect(() => {
@@ -296,6 +317,8 @@ export function App() {
 
   const navItems: { id: ActiveView; label: string; count?: number | null; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'home', label: '首页', icon: Home },
+    { id: 'remake', label: '复刻', icon: Repeat2 },
+    { id: 'prompt_lab', label: '提示词', icon: ScanText },
     { id: 'canvas', label: '画布', icon: GitBranch },
     { id: 'assets', label: '资产', count: assetCount, icon: LayoutGrid },
     { id: 'library', label: '素材', count: libraryItems.length || null, icon: Bookmark },
@@ -338,22 +361,20 @@ export function App() {
                   key={item.id}
                   onClick={() => handleOpenView(item.id)}
                   title={VIEW_LABELS[item.id]}
-                  className={`relative flex w-12 flex-col items-center gap-0.5 rounded-xl py-1.5 transition ${
+                  className={`relative flex w-13 min-w-[52px] flex-col items-center gap-0.5 rounded-xl py-1.5 transition ${
                     active ? 'theme-pill-active' : 'theme-pill-idle hover:bg-white/[0.06]'
                   }`}
                 >
-                  <div className="relative">
-                    <Icon className="h-[17px] w-[17px]" />
-                    {item.count != null && item.count > 0 && (
-                      <span
-                        className={`absolute -right-2 -top-1 rounded-full px-1 text-[9px] font-semibold leading-3.5 tabular-nums ${
-                          active ? 'bg-black/20 text-current' : 'bg-white/15 text-gray-300'
-                        }`}
-                      >
-                        {item.count}
-                      </span>
-                    )}
-                  </div>
+                  {item.count != null && item.count > 0 && (
+                    <span
+                      className={`absolute right-0.5 top-0.5 rounded-full px-1 text-[9px] font-semibold leading-[14px] tabular-nums ${
+                        active ? 'bg-black/20 text-current' : 'bg-white/15 text-gray-300'
+                      }`}
+                    >
+                      {item.count}
+                    </span>
+                  )}
+                  <Icon className="h-[17px] w-[17px]" />
                   <span className="text-[10px] tracking-wide">{item.label}</span>
                 </button>
               )
@@ -367,7 +388,7 @@ export function App() {
           title={
             updateInfo?.has_update
               ? `发现新版本 v${updateInfo.latest_version}（点击无损覆盖更新）`
-              : `软件更新中心（当前 v${updateInfo?.current_version || '3.0.0'}）`
+              : `软件更新中心（当前 v${updateInfo?.current_version || '3.1.0'}）`
           }
           className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-white/[0.04] text-gray-300 transition hover:border-lineLight hover:text-white"
         >
@@ -520,6 +541,35 @@ export function App() {
                 onOpenView={handleOpenView}
                 onToast={showToast}
               />
+            ) : view === 'remake' ? (
+              <RemakeView
+                projectId={activeProjectId}
+                projectName={project?.name || ''}
+                assets={detail?.assets || []}
+                libraryItems={libraryItems}
+                models={models}
+                onProjectChanged={async (newPid) => {
+                  await loadProjects()
+                  setActiveProjectId(newPid)
+                  await loadDetail(newPid)
+                }}
+                onSwitchView={(v) => handleOpenView(v)}
+                onToast={showToast}
+              />
+            ) : view === 'prompt_lab' ? (
+              <PromptLabView
+                projectId={activeProjectId}
+                assets={detail?.assets || []}
+                libraryItems={libraryItems}
+                models={models}
+                onSendToStudio={(p) => {
+                  setStudioPrefillPrompt(p)
+                  handleOpenView('studio')
+                }}
+                onRefreshProject={refreshAll}
+                onSwitchView={(v) => handleOpenView(v)}
+                onToast={showToast}
+              />
             ) : view === 'extensions' ? (
               <ExtensionsView
                 updateInfo={updateInfo}
@@ -587,6 +637,8 @@ export function App() {
                 assets={detail.assets}
                 models={models}
                 defaultAspectRatio={detail.project.aspect_ratio}
+                initialPrompt={studioPrefillPrompt}
+                onConsumedInitialPrompt={() => setStudioPrefillPrompt('')}
                 onRefresh={refreshAll}
                 onToast={showToast}
               />

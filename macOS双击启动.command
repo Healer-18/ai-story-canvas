@@ -47,7 +47,7 @@ fi
 
 PROFILE="${ROOT}/backend/data/_client_profile"
 mkdir -p "${PROFILE}"
-APP_URL="${URL}/?v=3.0.0"
+APP_URL="${URL}/?v=3.1.0"
 
 if [ -d "/Applications/Google Chrome.app" ]; then
   open -na "Google Chrome" --args --user-data-dir="${PROFILE}" --no-first-run --no-default-browser-check --app="${APP_URL}" --new-window >/dev/null 2>&1 &

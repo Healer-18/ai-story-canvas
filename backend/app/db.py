@@ -229,6 +229,21 @@ class LibraryItem(Base):
     updated_at = Column(DateTime, default=now_utc, onupdate=now_utc)
 
 
+class ToolRecord(Base):
+    """爆款复刻与提示词生成器历史记录（本地持久化）。"""
+
+    __tablename__ = "tool_records"
+
+    id = Column(Integer, primary_key=True, index=True)
+    # remake | reverse_prompt | viral_breakdown | product_script
+    tool_type = Column(String(40), nullable=False, index=True)
+    title = Column(String(200), default="")
+    media_url = Column(String(500), default="")
+    input_json = Column(Text, default="{}")
+    output_json = Column(Text, default="{}")
+    created_at = Column(DateTime, default=now_utc)
+
+
 def _ensure_column(table_name: str, col_name: str, col_ddl: str) -> None:
     """平滑给已有旧数据库表补充新字段，零数据丢失。"""
     inspector = inspect(engine)

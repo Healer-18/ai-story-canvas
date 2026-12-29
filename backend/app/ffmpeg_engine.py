@@ -394,3 +394,79 @@ def build_final_mp4(
             work_dir.rmdir()
         except Exception:
             pass
+
+
+def get_video_info(file_path: Path) -> dict:
+    """获取视频基础元数据（时长、宽、高）。失败时返回默认值。"""
+    info = {"duration_sec": 0.0, "width": 0, "height": 0}
+    try:
+        info["duration_sec"] = round(float(get_media_duration(file_path) or 0.0), 2)
+    except Exception:
+        pass
+    try:
+        res = subprocess.run(
+            [
+                FFPROBE_PATH,
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=width,height",
+                "-of",
+                "csv=p=0:s=x",
+                str(file_path),
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+        )
+        if res.returncode == 0 and "x" in res.stdout.strip():
+            w_s, h_s = res.stdout.strip().splitlines()[0].split("x")[:2]
+            info["width"] = int(w_s)
+            info["height"] = int(h_s)
+    except Exception:
+        pass
+    return info
+
+
+def extract_video_keyframes(video_rel_url: str, max_frames: int = 5) -> List[dict]:
+    """按均匀时间点使用 FFmpeg 抽取视频关键帧 JPEG，供爆款复刻与提示词反推使用。"""
+    src = _rel_to_abs(video_rel_url)
+    if not src or not src.is_file():
+        return []
+    dur = float(get_media_duration(src) or 0.0)
+    if dur <= 0.1:
+        dur = 12.0
+    count = max(2, min(6, int(max_frames)))
+    frames: List[dict] = []
+    for i in range(count):
+        t = round(dur * (i + 0.5) / count, 2)
+        mm = int(t) // 60
+        ss = int(t) % 60
+        filename = f"kf_{uuid.uuid4().hex[:10]}.jpg"
+        out_path = STORAGE_DIR / "images" / filename
+        cmd = [
+            FFMPEG_PATH,
+            "-y",
+            "-ss",
+            f"{t:.2f}",
+            "-i",
+            str(src),
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale='min(768,iw)':-2",
+            "-q:v",
+            "4",
+            str(out_path),
+        ]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=25)
+            if proc.returncode == 0 and out_path.is_file() and out_path.stat().st_size > 200:
+                frames.append({"time_sec": t, "time_label": f"{mm:02d}:{ss:02d}", "url": f"/media/images/{filename}"})
+        except Exception:
+            continue
+    return frames

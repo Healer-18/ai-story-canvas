@@ -1,7 +1,7 @@
 ﻿param(
   [string]$Root = (Split-Path -Parent $PSScriptRoot),
   [int]$Port = 8000,
-  [string]$Version = "3.0.0"
+  [string]$Version = "3.1.0"
 )
 
 $ErrorActionPreference = "SilentlyContinue"
@@ -30,7 +30,8 @@ if (-not (Test-Path $mainPy)) {
 $logDir = Join-Path $Root "backend\data\logs"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $startupLog = Join-Path $logDir "startup.log"
-$serverLog = Join-Path $logDir "server.log"
+$serverOutLog = Join-Path $logDir "server.out.log"
+$serverErrLog = Join-Path $logDir "server.err.log"
 
 if (-not (Test-Health $url)) {
   $venvDir = Join-Path $Root "backend\.venv"
@@ -86,8 +87,8 @@ if (-not (Test-Health $url)) {
     -ArgumentList @("-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "$Port") `
     -WorkingDirectory $backendDir `
     -WindowStyle Hidden `
-    -RedirectStandardOutput $serverLog `
-    -RedirectStandardError $serverLog
+    -RedirectStandardOutput $serverOutLog `
+    -RedirectStandardError $serverErrLog
 
   $ready = $false
   for ($i = 0; $i -lt 45; $i++) {
@@ -95,7 +96,7 @@ if (-not (Test-Health $url)) {
     if (Test-Health $url) { $ready = $true; break }
   }
   if (-not $ready) {
-    Show-Err "星幕工坊后台启动超时，请查看日志：$serverLog"
+    Show-Err "星幕工坊后台启动超时，请查看日志：$serverErrLog"
     exit 1
   }
 }
@@ -117,6 +118,7 @@ foreach ($b in $browsers) {
       "--user-data-dir=$profileDir",
       "--no-first-run",
       "--no-default-browser-check",
+      "--start-maximized",
       "--app=$appUrl",
       "--new-window"
     )
@@ -127,3 +129,28 @@ foreach ($b in $browsers) {
 if (-not $launched) {
   Start-Process $appUrl
 }
+
+# 强制为独立客户端窗口启用 Windows 原生沉浸深色标题栏，彻底消除刺眼白条
+try {
+  Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class XingMuDwm {
+  [DllImport("dwmapi.dll")]
+  public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+}
+"@ -ErrorAction SilentlyContinue
+  $dark = 1
+  $captionColor = 0x0013100E # BGR 对应 #0E1013
+  for ($w = 0; $w -lt 16; $w++) {
+    Start-Sleep -Milliseconds 350
+    $wins = Get-Process -Name msedge,chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like "*星幕工坊*" }
+    if ($wins) {
+      foreach ($win in $wins) {
+        [XingMuDwm]::DwmSetWindowAttribute($win.MainWindowHandle, 20, [ref]$dark, 4) | Out-Null
+        [XingMuDwm]::DwmSetWindowAttribute($win.MainWindowHandle, 35, [ref]$captionColor, 4) | Out-Null
+      }
+      break
+    }
+  }
+} catch {}

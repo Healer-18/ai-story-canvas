@@ -8,13 +8,20 @@ import type {
   LibraryItem,
   ModelConfig,
   ModelPreset,
+  ProductScriptResult,
   Project,
   ProjectDetail,
+  RemakeAnalysisResult,
+  RemakeShotItem,
+  ReversePromptResult,
   Shot,
+  ToolFrame,
+  ToolRecord,
   TtsVoice,
   UpdateApplyResult,
   UpdateCheckInfo,
   UpdateStatusInfo,
+  ViralBreakdownResult,
   WorkflowTemplate,
 } from './types'
 
@@ -326,4 +333,54 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ download_url: download_url || undefined, auto_restart: true }),
     }),
+
+  // 爆款复刻与提示词生成器
+  listToolRecords: (toolType?: string) =>
+    req<ToolRecord[]>(toolType ? `/api/tools/records?tool_type=${encodeURIComponent(toolType)}` : '/api/tools/records'),
+  deleteToolRecord: (id: number) => req<{ ok: boolean }>(`/api/tools/records/${id}`, { method: 'DELETE' }),
+  uploadToolMedia: (file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return req<{ url: string; kind: 'image' | 'video'; filename: string; duration_sec: number; width: number; height: number; frames: ToolFrame[] }>(
+      '/api/tools/upload-media',
+      { method: 'POST', body: fd },
+    )
+  },
+  analyzeRemake: (payload: {
+    video_url: string
+    mode: 'structure' | 'replace' | 'advanced'
+    product_name: string
+    selling_points: string
+    product_image_url?: string
+    model_config_id?: number | null
+  }) => req<RemakeAnalysisResult>('/api/tools/remake/analyze', { method: 'POST', body: JSON.stringify(payload) }),
+  applyRemakeToProject: (payload: {
+    project_id: number
+    new_project_name?: string
+    product_name?: string
+    product_image_url?: string
+    shots: RemakeShotItem[]
+  }) =>
+    req<{ ok: boolean; project_id: number; project_name: string; shot_count: number }>('/api/tools/remake/apply-to-project', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  reversePrompt: (payload: {
+    media_url: string
+    media_kind: 'image' | 'video'
+    language: 'zh' | 'en' | 'both'
+    focus?: string
+    model_config_id?: number | null
+  }) => req<ReversePromptResult>('/api/tools/prompt/reverse', { method: 'POST', body: JSON.stringify(payload) }),
+  breakdownViral: (payload: { video_url?: string; script_text?: string; model_config_id?: number | null }) =>
+    req<ViralBreakdownResult>('/api/tools/prompt/viral-breakdown', { method: 'POST', body: JSON.stringify(payload) }),
+  generateProductScript: (payload: {
+    product_name: string
+    target_audience?: string
+    selling_points?: string
+    style?: string
+    duration_sec?: number
+    language?: string
+    model_config_id?: number | null
+  }) => req<ProductScriptResult>('/api/tools/prompt/product-script', { method: 'POST', body: JSON.stringify(payload) }),
 }

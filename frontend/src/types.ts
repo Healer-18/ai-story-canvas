@@ -250,6 +250,71 @@ export interface UpdateApplyResult {
   message: string
 }
 
-export type ActiveView = 'home' | 'assets' | 'library' | 'canvas' | 'storyboard' | 'studio' | 'editor' | 'extensions'
+export type ActiveView = 'home' | 'remake' | 'prompt_lab' | 'assets' | 'library' | 'canvas' | 'storyboard' | 'studio' | 'editor' | 'extensions'
 
 export type CanvasLaunchIntent = null | 'grid4' | 'camera3d' | 'templates'
+
+export interface ToolFrame {
+  time_sec: number
+  time_label: string
+  url: string
+}
+
+export interface RemakeShotItem {
+  order_index: number
+  time_range: string
+  frame_url: string
+  original_desc?: string
+  shot_type: string
+  duration_sec: number
+  camera_motion: string
+  visual_prompt: string
+  dialogue: string
+}
+
+export interface RemakeAnalysisResult {
+  record_id?: number
+  summary: string
+  hook_analysis: string
+  pacing: string
+  duration_sec: number
+  frames: ToolFrame[]
+  shots: RemakeShotItem[]
+}
+
+export interface ReversePromptResult {
+  record_id?: number
+  prompt: string
+  negative_prompt: string
+  dimensions: Record<string, string>
+  meta?: Record<string, any>
+  frames?: ToolFrame[]
+}
+
+export interface ViralBreakdownResult {
+  record_id?: number
+  hook_3s: string
+  formula: string
+  emotion_curve: string
+  reusable_script: string
+  segments: { stage: string; timing: string; purpose: string; prompt: string }[]
+  frames?: ToolFrame[]
+}
+
+export interface ProductScriptResult {
+  record_id?: number
+  title: string
+  cover_idea: string
+  full_script: string
+  shots: { title: string; duration_sec: number; dialogue: string; visual_prompt: string }[]
+}
+
+export interface ToolRecord {
+  id: number
+  tool_type: 'remake' | 'reverse_prompt' | 'viral_breakdown' | 'product_script'
+  title: string
+  media_url: string
+  input: Record<string, any>
+  output: Record<string, any>
+  created_at: string
+}

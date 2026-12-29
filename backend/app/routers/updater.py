@@ -151,6 +151,8 @@ def _schedule_self_restart(port: int = 8000) -> None:
         backend_dir = str(BASE_DIR)
         log_dir = BASE_DIR / "data" / "logs"
         log_dir.mkdir(parents=True, exist_ok=True)
+        log_out = str(log_dir / "server.out.log")
+        log_err = str(log_dir / "server.err.log")
         log_file = str(log_dir / "server.log")
         try:
             if os.name == "nt":
@@ -162,7 +164,7 @@ def _schedule_self_restart(port: int = 8000) -> None:
                     f"Start-Process -FilePath '{runner}' "
                     f"-ArgumentList '-m','uvicorn','app.main:app','--host','127.0.0.1','--port','{port}' "
                     f"-WorkingDirectory '{backend_dir}' -WindowStyle Hidden "
-                    f"-RedirectStandardOutput '{log_file}' -RedirectStandardError '{log_file}'"
+                    f"-RedirectStandardOutput '{log_out}' -RedirectStandardError '{log_err}'"
                 )
                 flags = (
                     getattr(subprocess, "DETACHED_PROCESS", 0)

@@ -185,8 +185,8 @@ export const HomeView: React.FC<Props> = ({
           <h1 className="text-3xl font-semibold tracking-tight text-white md:text-[42px] md:leading-[1.18]">
             把故事，拍成电影
           </h1>
-          <p className="mt-3 max-w-xl text-sm leading-relaxed text-gray-400">
-            从一段剧本灵感出发，一键拆解资产库与分镜，在双模画布中自由编排、锁脸配音并成片导出。
+          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-gray-400">
+            从一句剧本灵感出发，一键拆解资产与分镜，在双模画布中自由编排成片。
           </p>
 
           <div className="glass-card mt-7 w-full rounded-2xl p-4 text-left md:p-5">
@@ -323,6 +323,18 @@ export const HomeView: React.FC<Props> = ({
               <p className="mt-0.5 text-xs text-gray-500">公共素材库已就绪 {libraryCount} 项，所有数据本地保存，更新永不丢失</p>
             </div>
             <div className="flex items-center gap-2 text-xs">
+              <button
+                onClick={() => onOpenView('remake')}
+                className="inline-flex items-center gap-1 rounded-full border border-line bg-white/[0.03] px-3 py-1.5 text-gray-300 transition hover:border-lineLight hover:text-white"
+              >
+                爆款复刻
+              </button>
+              <button
+                onClick={() => onOpenView('prompt_lab')}
+                className="inline-flex items-center gap-1 rounded-full border border-line bg-white/[0.03] px-3 py-1.5 text-gray-300 transition hover:border-lineLight hover:text-white"
+              >
+                提示词反推
+              </button>
               <button
                 onClick={() => onOpenView('library')}
                 className="inline-flex items-center gap-1 rounded-full border border-line bg-white/[0.03] px-3 py-1.5 text-gray-300 transition hover:border-lineLight hover:text-white"

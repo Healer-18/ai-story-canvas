@@ -14,7 +14,7 @@ from .config import APP_VERSION, BASE_DIR, CORS_ORIGINS, FFMPEG_PATH, PROJECT_RO
 from .db import Asset, ChatMessage, ExportJob, LibraryItem, ModelConfig, Project, SessionLocal, Shot, init_db
 from .musetalk_runner import check_musetalk_status
 from .providers import DEFAULT_STYLES
-from .routers import assets, canvas, export, library, models, projects, updater
+from .routers import assets, canvas, export, library, models, projects, tools, updater
 from .starter_pack import seed_starter_library, seed_starter_templates
 
 
@@ -320,6 +320,7 @@ app.include_router(models.router)
 app.include_router(canvas.router)
 app.include_router(export.router)
 app.include_router(updater.router)
+app.include_router(tools.router)
 
 
 @app.get("/api/health")
