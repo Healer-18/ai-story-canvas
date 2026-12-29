@@ -27,6 +27,7 @@ import {
   Image as ImageIcon,
   LayoutGrid,
   Loader2,
+  MessageSquarePlus,
   Play,
   Plus,
   RefreshCw,
@@ -53,6 +54,7 @@ interface Props {
   launchIntent?: CanvasLaunchIntent
   onClearLaunchIntent?: () => void
   onRefresh: () => Promise<void>
+  onSendToAgent?: (text: string) => void
   onSwitchView: (v: ActiveView) => void
   onToast: (t: string, isErr?: boolean) => void
 }
@@ -196,6 +198,7 @@ const CanvasInner: React.FC<Props> = ({
   launchIntent,
   onClearLaunchIntent,
   onRefresh,
+  onSendToAgent,
   onSwitchView,
   onToast,
 }) => {
@@ -216,6 +219,18 @@ const CanvasInner: React.FC<Props> = ({
   const [nodeMode, setNodeMode] = useState<string>('')
   const [splitTargetShotId, setSplitTargetShotId] = useState<string>('')
   const [quickPrompt, setQuickPrompt] = useState('')
+  const [quickDialogue, setQuickDialogue] = useState('')
+  const [quickTitle, setQuickTitle] = useState('')
+  const [gridModalOpen, setGridModalOpen] = useState(false)
+  const [gridModalSize, setGridModalSize] = useState<4 | 9>(4)
+  const [gridModalTitle, setGridModalTitle] = useState('四宫格选镜板')
+  const [gridModalPrompt, setGridModalPrompt] = useState('')
+  const [gridModalRefUrl, setGridModalRefUrl] = useState('')
+  const [gridModalPos, setGridModalPos] = useState<{ x: number; y: number } | null>(null)
+  const [quickPlotOpen, setQuickPlotOpen] = useState(false)
+  const [quickPlotDialogue, setQuickPlotDialogue] = useState('')
+  const [quickPlotVisual, setQuickPlotVisual] = useState('')
+  const [quickPlotAutoGen, setQuickPlotAutoGen] = useState(true)
   const [busy, setBusy] = useState(false)
   const [draggingFile, setDraggingFile] = useState(false)
   const [director3DOpen, setDirector3DOpen] = useState(false)
@@ -370,11 +385,281 @@ const CanvasInner: React.FC<Props> = ({
     }
   }
 
+  const computeCleanSpawnPos = useCallback(
+    (x?: number, y?: number) => {
+      if (x !== undefined && y !== undefined) return { x, y }
+      if (canvasMode === 'free') {
+        const offset = (nodes.length % 6) * 32
+        return { x: 220 + offset, y: 140 + offset }
+      }
+      const col1Nodes = nodes.filter((n) => n.type !== 'groupNode' && (n.position?.x ?? 0) < 260)
+      const maxCol1Y = col1Nodes.length ? Math.max(...col1Nodes.map((n) => n.position?.y ?? 0)) : 380
+      return { x: 40, y: Math.max(660, Math.round(maxCol1Y + 260)) }
+    },
+    [canvasMode, nodes],
+  )
+
+  const openGridModal = useCallback(
+    (size: 4 | 9, x?: number, y?: number) => {
+      setQuickMenu(null)
+      setGridModalSize(size)
+      setGridModalTitle(size === 9 ? '九宫格选镜板' : '四宫格选镜板')
+      setGridModalPrompt(quickPrompt.trim())
+      setGridModalRefUrl('')
+      setGridModalPos(x !== undefined && y !== undefined ? { x, y } : null)
+      setGridModalOpen(true)
+    },
+    [quickPrompt],
+  )
+
+  const handleConfirmGenerateGrid = async () => {
+    const desc = gridModalPrompt.trim()
+    if (!desc) {
+      onToast('请先填写这段宫格想表现的剧情或画面描述', true)
+      return
+    }
+    const pos = computeCleanSpawnPos(gridModalPos?.x, gridModalPos?.y)
+    setBusy(true)
+    try {
+      const res = await api.generateCanvasGrid(projectId, {
+        grid_size: gridModalSize,
+        title: gridModalTitle.trim() || (gridModalSize === 9 ? '九宫格选镜板' : '四宫格选镜板'),
+        prompt: desc,
+        ref_image_url: gridModalRefUrl || '',
+        model_config_id: nodeModelId ? Number(nodeModelId) : null,
+        canvas_x: pos.x,
+        canvas_y: pos.y,
+      })
+      if (canvasMode === 'free' && res.asset) {
+        const nn = {
+          id: `free-${Date.now().toString(36)}`,
+          type: 'studioNode',
+          position: pos,
+          data: {
+            kind: 'storyboard_grid',
+            entityId: res.asset.id,
+            title: res.asset.name,
+            badge: res.asset.badge || (gridModalSize === 9 ? '九宫格选镜' : '四宫格选镜'),
+            subtitle: desc,
+            prompt: desc,
+            imageUrl: res.asset.image_url,
+            gridSize: gridModalSize,
+            status: 'done',
+          },
+        }
+        const nextNodes = [...nodes, nn]
+        setNodes(nextNodes)
+        await persistFreeBoard(nextNodes, edges)
+      }
+      setGridModalOpen(false)
+      setQuickPrompt(desc)
+      await onRefresh()
+      if (canvasMode === 'pipeline') {
+        await loadGraph()
+      }
+      onToast(`已按你的剧情生成${gridModalSize === 9 ? '九' : '四'}宫格选镜节点，点击任意一格即可免费切图！`)
+    } catch (err: any) {
+      onToast(err.message || '生成宫格失败', true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleDeleteNodes = async (targetNodes: any[], requireConfirm = false) => {
+    if (!targetNodes.length) return
+    const isFree = canvasMode === 'free'
+
+    if (isFree) {
+      if (requireConfirm) {
+        const label = targetNodes.length === 1 ? `「${targetNodes[0].data?.title || '该节点'}」` : `${targetNodes.length} 个节点`
+        if (!window.confirm(`确定从当前自由画板删除${label}吗？`)) return
+      }
+      const delIds = new Set(targetNodes.map((n) => n.id))
+      const nextNodes = nodes.filter((n) => !delIds.has(n.id))
+      const nextEdges = edges.filter((e) => !delIds.has(e.source) && !delIds.has(e.target))
+      setNodes(nextNodes)
+      setEdges(nextEdges)
+      setSelectedNode((prev: any) => (prev && delIds.has(prev.id) ? null : prev))
+      await persistFreeBoard(nextNodes, nextEdges)
+      onToast(`已永久删除 ${targetNodes.length} 个自由节点`)
+      return
+    }
+
+    const protectedIds = new Set(['script-main', 'style-lock', 'export-final'])
+    const hasProtected = targetNodes.some((n) => protectedIds.has(n.id))
+    const deletable = targetNodes.filter((n) => !protectedIds.has(n.id))
+
+    if (!deletable.length) {
+      onToast('系统主节点（剧本/画风/成片）不可删除', true)
+      await loadGraph()
+      return
+    }
+
+    if (requireConfirm) {
+      const label =
+        deletable.length === 1
+          ? `「${deletable[0].type === 'groupNode' ? deletable[0].data?.label : deletable[0].data?.title || '该节点'}」`
+          : `${deletable.length} 个节点`
+      if (!window.confirm(`确定永久删除${label}吗？删除后将从画布与数据库中移除，刷新不会再出现。`)) return
+    }
+
+    const deletedAssetIds = new Set<number>()
+    const deletedShotIds = new Set<number>()
+    const deletedGroupIds = new Set<string>()
+    let deletedCount = 0
+
+    setBusy(true)
+    try {
+      for (const n of deletable) {
+        if (n.type === 'groupNode') {
+          deletedGroupIds.add(n.id)
+        } else if (typeof n.id === 'string' && n.id.startsWith('asset-') && n.data?.entityId) {
+          const aid = Number(n.data.entityId)
+          if (!deletedAssetIds.has(aid)) {
+            await api.deleteAsset(aid)
+            deletedAssetIds.add(aid)
+            deletedCount += 1
+          }
+        } else if (
+          typeof n.id === 'string' &&
+          (n.id.startsWith('shot-img-') || n.id.startsWith('shot-vid-')) &&
+          n.data?.entityId
+        ) {
+          const sid = Number(n.data.entityId)
+          if (!deletedShotIds.has(sid)) {
+            if (!requireConfirm && !window.confirm(`要同时删除分镜「${n.data?.title || sid}」及其首帧和视频吗？`)) {
+              continue
+            }
+            await api.deleteShot(sid)
+            deletedShotIds.add(sid)
+            deletedCount += 1
+          }
+        }
+      }
+
+      if (deletedGroupIds.size > 0) {
+        const nextGroups = groups.filter((g) => !deletedGroupIds.has(g.id))
+        await api.saveCanvasGroups(projectId, nextGroups)
+        deletedCount += deletedGroupIds.size
+      }
+
+      setSelectedNode(null)
+      await onRefresh()
+      await loadGraph()
+      if (hasProtected) {
+        onToast('已删除选中节点（系统主节点已自动保留）')
+      } else if (deletedCount > 0) {
+        onToast(`已永久删除 ${deletedCount} 个节点`)
+      }
+    } catch (err: any) {
+      await loadGraph()
+      onToast(err.message || '删除节点失败', true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleSaveNodeDescription = async () => {
+    if (!selectedNode) return
+    const d = selectedNode.data
+    const isFreeNode = typeof selectedNode.id === 'string' && selectedNode.id.startsWith('free-')
+    setBusy(true)
+    try {
+      if (isFreeNode) {
+        const nextNodes = nodes.map((n) =>
+          n.id === selectedNode.id
+            ? {
+                ...n,
+                data: {
+                  ...n.data,
+                  title: quickTitle.trim() || n.data.title,
+                  prompt: quickPrompt,
+                  subtitle: quickPrompt || n.data.subtitle,
+                },
+              }
+            : n,
+        )
+        setNodes(nextNodes)
+        const updated = nextNodes.find((n) => n.id === selectedNode.id) || null
+        setSelectedNode(updated)
+        await persistFreeBoard(nextNodes, edges)
+        onToast('自由节点内容已保存')
+        return
+      }
+      if (d.kind === 'shot_image' || d.kind === 'shot_video') {
+        await api.updateShot(d.entityId, {
+          dialogue: quickDialogue,
+          visual_prompt: quickPrompt,
+        })
+      } else if (d.entityId && typeof selectedNode.id === 'string' && selectedNode.id.startsWith('asset-')) {
+        await api.updateAsset(d.entityId, {
+          prompt: quickPrompt,
+          description: quickPrompt,
+        })
+      } else {
+        return
+      }
+      await onRefresh()
+      await loadGraph()
+      onToast('剧情与画面描述已保存')
+    } catch (err: any) {
+      onToast(err.message || '保存失败', true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleQuickAddShot = async () => {
+    const dialogue = quickPlotDialogue.trim()
+    const visual = quickPlotVisual.trim()
+    if (!dialogue && !visual) {
+      onToast('台词或画面描述至少写一句就行', true)
+      return
+    }
+    setBusy(true)
+    try {
+      const nextNum = String(shots.length + 1).padStart(2, '0')
+      const created = await api.createShot(projectId, {
+        title: `分镜 ${nextNum}`,
+        dialogue: dialogue || visual,
+        visual_prompt: visual || dialogue,
+        shot_type: '中景叙事',
+        duration_sec: 4.0,
+      })
+      if (quickPlotAutoGen && created?.id) {
+        try {
+          await api.generateShotImage(created.id, {
+            model_config_id: nodeModelId ? Number(nodeModelId) : null,
+            mode: 'image_to_image',
+            prompt_override: visual || dialogue,
+          })
+        } catch (err: any) {
+          onToast(`分镜已加入画布，首帧图稍后再生成：${err.message || ''}`, true)
+        }
+      }
+      setQuickPlotOpen(false)
+      setQuickPlotDialogue('')
+      setQuickPlotVisual('')
+      await onRefresh()
+      if (canvasMode === 'pipeline') {
+        await loadGraph()
+      }
+      onToast(`已将「分镜 ${nextNum}」直接加入画布${quickPlotAutoGen ? '并开始出图' : ''}！`)
+    } catch (err: any) {
+      onToast(err.message || '添加分镜失败', true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const handleCreateQuickNode = async (asset_type: string, x?: number, y?: number) => {
-    const posX = x ?? 280 + Math.round(Math.random() * 180)
-    const posY = y ?? 120 + Math.round(Math.random() * 140)
+    if (asset_type === 'grid4' || asset_type === 'grid9') {
+      openGridModal(asset_type === 'grid9' ? 9 : 4, x, y)
+      return
+    }
+    const { x: posX, y: posY } = computeCleanSpawnPos(x, y)
     setQuickMenu(null)
-    if (canvasMode === 'free' && asset_type !== 'camera3d' && asset_type !== 'grid4' && asset_type !== 'grid9') {
+    if (canvasMode === 'free' && asset_type !== 'camera3d') {
       const labelMap: Record<string, string> = { text: '自由文本积木', image: '自由图片节点', video: '自由视频节点', shot: '自由分镜草稿' }
       const newNode = {
         id: `free-${Date.now().toString(36)}`,
@@ -384,7 +669,7 @@ const CanvasInner: React.FC<Props> = ({
           kind: asset_type === 'shot' ? 'text' : asset_type,
           title: labelMap[asset_type] || '自由节点',
           badge: '自由节点',
-          subtitle: '独立试验节点，双击编辑或拖线组合',
+          subtitle: '独立试验节点，点击右侧即可编辑剧情描述',
           prompt: '',
           status: 'idle',
         },
@@ -393,27 +678,6 @@ const CanvasInner: React.FC<Props> = ({
       setNodes(nextNodes)
       await persistFreeBoard(nextNodes, edges)
       onToast('已在当前自由画板新建独立节点')
-      return
-    }
-    if (asset_type === 'grid4' || asset_type === 'grid9') {
-      setBusy(true)
-      try {
-        await api.generateCanvasGrid(projectId, {
-          grid_size: asset_type === 'grid9' ? 9 : 4,
-          title: asset_type === 'grid9' ? '九宫格选镜板' : '四宫格选镜板',
-          prompt: quickPrompt.trim() || '电影级短剧关键冲突镜头推演，构图富有张力',
-          model_config_id: nodeModelId ? Number(nodeModelId) : null,
-          canvas_x: posX,
-          canvas_y: posY,
-        })
-        await onRefresh()
-        await loadGraph()
-        onToast(`已生成${asset_type === 'grid9' ? '九' : '四'}宫格选镜节点，点开即可免费切图选镜！`)
-      } catch (err: any) {
-        onToast(err.message || '生成宫格失败', true)
-      } finally {
-        setBusy(false)
-      }
       return
     }
     if (asset_type === 'camera3d') {
@@ -540,20 +804,40 @@ const CanvasInner: React.FC<Props> = ({
     try {
       const model_config_id = nodeModelId ? Number(nodeModelId) : null
       if (d.kind === 'storyboard_grid') {
-        await api.generateCanvasGrid(projectId, {
+        const promptText = quickPrompt.trim() || d.prompt || d.subtitle
+        const res = await api.generateCanvasGrid(projectId, {
           grid_size: d.gridSize === 9 ? 9 : 4,
           title: d.title,
-          prompt: quickPrompt.trim() || d.prompt || d.subtitle,
+          prompt: promptText,
           model_config_id,
           source_node_id: selectedNode.id,
+          target_asset_id: d.entityId ? Number(d.entityId) : null,
         })
+        if (canvasMode === 'free' && res.asset) {
+          const nextNodes = nodes.map((n) =>
+            n.id === selectedNode.id
+              ? { ...n, data: { ...n.data, prompt: promptText, subtitle: promptText, imageUrl: res.asset.image_url, status: 'done' } }
+              : n,
+          )
+          setNodes(nextNodes)
+          await persistFreeBoard(nextNodes, edges)
+        }
       } else if (['character', 'scene', 'prop', 'image', 'video'].includes(d.kind)) {
+        if (d.entityId && quickPrompt.trim()) {
+          await api.updateAsset(d.entityId, { prompt: quickPrompt.trim(), description: quickPrompt.trim() })
+        }
         await api.generateAsset(d.entityId, {
           model_config_id,
           mode: nodeMode || undefined,
           prompt_override: quickPrompt.trim() || undefined,
         })
       } else if (d.kind === 'shot_image') {
+        if (d.entityId) {
+          await api.updateShot(d.entityId, {
+            dialogue: quickDialogue,
+            visual_prompt: quickPrompt.trim() || d.prompt,
+          })
+        }
         if (nodeMode === 'image_to_video' || nodeMode === 'text_to_video') {
           await api.generateShotVideo(d.entityId, { model_config_id, mode: nodeMode })
         } else {
@@ -564,17 +848,26 @@ const CanvasInner: React.FC<Props> = ({
           })
         }
       } else if (d.kind === 'shot_video') {
+        if (d.entityId) {
+          await api.updateShot(d.entityId, {
+            dialogue: quickDialogue,
+            visual_prompt: quickPrompt.trim() || d.prompt,
+          })
+        }
         await api.generateShotVideo(d.entityId, {
           model_config_id,
           mode: nodeMode || (d.imageUrl ? 'image_to_video' : 'text_to_video'),
+          prompt_override: quickPrompt.trim() || undefined,
         })
       } else if (d.kind === 'export') {
         onSwitchView('editor')
         return
       }
       await onRefresh()
-      await loadGraph()
-      onToast(`节点「${d.title}」执行完成`)
+      if (canvasMode === 'pipeline') {
+        await loadGraph()
+      }
+      onToast(`节点「${d.title}」已按最新剧情执行完成`)
     } catch (err: any) {
       onToast(err.message || '节点生成失败', true)
     } finally {
@@ -666,7 +959,7 @@ const CanvasInner: React.FC<Props> = ({
       {draggingFile && (
         <div className="pointer-events-none absolute inset-4 z-30 flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-teal-400 bg-black/75 text-white backdrop-blur">
           <Upload className="mb-2 h-9 w-9 text-teal-400" />
-          <div className="text-sm font-semibold">松开鼠标，将本地图片 / 视频 / 音频直接落点为画布节点</div>
+          <div className="text-sm font-semibold">松开鼠标，将图片 / 视频 / 音频 / 脚本文档（TXT / MD / DOCX / PDF）直接落点为画布节点</div>
         </div>
       )}
 
@@ -675,6 +968,9 @@ const CanvasInner: React.FC<Props> = ({
         edges={edges}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
+        onNodesDelete={(deleted) => {
+          void handleDeleteNodes(deleted, false)
+        }}
         onNodeDragStop={handleNodeDragStop}
         onConnect={handleConnect}
         onEdgeClick={handleEdgeClick}
@@ -683,7 +979,9 @@ const CanvasInner: React.FC<Props> = ({
           setQuickMenu(null)
           setSelectedNode(node)
           setNodeModelId('')
-          setQuickPrompt(node.data.prompt || '')
+          setQuickTitle(node.data.title || '')
+          setQuickPrompt(node.data.prompt || node.data.subtitle || '')
+          setQuickDialogue(node.data.dialogue || '')
           if (node.data.kind === 'shot_video' || node.data.kind === 'video') {
             setNodeMode(node.data.imageUrl ? 'image_to_video' : 'text_to_video')
           } else {
@@ -959,6 +1257,14 @@ const CanvasInner: React.FC<Props> = ({
       {/* 底部居中极简悬浮操作坞（全主题高对比清晰可读） */}
       <div className="glass-panel absolute bottom-5 left-1/2 z-10 flex max-w-[96%] -translate-x-1/2 items-center gap-1.5 overflow-x-auto whitespace-nowrap rounded-full border border-lineLight px-3.5 py-2 shadow-2xl">
         <button
+          disabled={busy}
+          onClick={() => setQuickPlotOpen(true)}
+          className="btn-aurora inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition disabled:opacity-50"
+          title="不用懂连线，写一句话直接往画布加一个新分镜"
+        >
+          <Plus className="h-3 w-3" /> 写剧情
+        </button>
+        <button
           onClick={() => handleCreateQuickNode('text')}
           className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line bg-white/[0.05] px-2.5 py-1 text-xs font-medium text-white transition hover:border-lineLight"
           title="新建文本提示词积木"
@@ -1151,27 +1457,81 @@ const CanvasInner: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* 文本节点编辑 */}
-              {selectedNode.data.kind === 'text' && (
-                <div className="mb-3 space-y-2 text-xs">
-                  <textarea
-                    rows={3}
-                    value={quickPrompt}
-                    onChange={(e) => setQuickPrompt(e.target.value)}
-                    placeholder="输入提示词或台词，连线给下游节点即可自动叠加生效..."
-                    className="w-full rounded-xl border border-line bg-[#0b0e16] p-2.5 text-xs text-white outline-none"
-                  />
-                  <button
-                    onClick={async () => {
-                      await api.updateAsset(selectedNode.data.entityId, { prompt: quickPrompt, description: quickPrompt })
-                      await onRefresh()
-                      await loadGraph()
-                      onToast('文本积木已保存')
-                    }}
-                    className="btn-aurora w-full rounded-xl py-2 font-semibold"
-                  >
-                    保存文本内容
-                  </button>
+              {/* 全节点统一剧情 / 画面描述编辑区（含自由节点与分镜台词） */}
+              {((typeof selectedNode.id === 'string' && selectedNode.id.startsWith('free-')) ||
+                ['text', 'storyboard_grid', 'shot_image', 'shot_video', 'character', 'scene', 'prop', 'image', 'video', 'camera3d'].includes(
+                  selectedNode.data.kind,
+                )) && (
+                <div className="mb-3 space-y-2 rounded-2xl border border-line bg-white/[0.03] p-3 text-xs">
+                  {typeof selectedNode.id === 'string' && selectedNode.id.startsWith('free-') && (
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-gray-400">节点标题</label>
+                      <input
+                        value={quickTitle}
+                        onChange={(e) => setQuickTitle(e.target.value)}
+                        placeholder="给这个节点起个名字..."
+                        className="w-full rounded-xl border border-line bg-[#0b0e16] px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-400/60"
+                      />
+                    </div>
+                  )}
+                  {(selectedNode.data.kind === 'shot_image' || selectedNode.data.kind === 'shot_video') && (
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-gray-400">台词 / 旁白</label>
+                      <textarea
+                        rows={2}
+                        value={quickDialogue}
+                        onChange={(e) => setQuickDialogue(e.target.value)}
+                        placeholder="输入本镜头的人物台词或旁白..."
+                        className="w-full rounded-xl border border-line bg-[#0b0e16] p-2 text-xs text-white outline-none focus:border-sky-400/60"
+                      />
+                    </div>
+                  )}
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-gray-400">
+                      {selectedNode.data.kind === 'storyboard_grid'
+                        ? '宫格剧情与镜头描述'
+                        : selectedNode.data.kind === 'text'
+                          ? '提示词 / 剧情文本'
+                          : '剧情 / 画面描述'}
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={quickPrompt}
+                      onChange={(e) => setQuickPrompt(e.target.value)}
+                      placeholder={
+                        selectedNode.data.kind === 'storyboard_grid'
+                          ? '描述这段剧情冲突、人物动作与镜头节奏，点下方「执行本节点」即按新剧情原地重绘...'
+                          : '输入剧情、动作、情绪、景别或画面细节...'
+                      }
+                      className="w-full rounded-xl border border-line bg-[#0b0e16] p-2 text-xs text-white outline-none focus:border-sky-400/60"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      disabled={busy}
+                      onClick={handleSaveNodeDescription}
+                      className="rounded-xl border border-sky-400/40 bg-sky-500/15 py-1.5 text-[11px] font-semibold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-50"
+                    >
+                      保存剧情描述
+                    </button>
+                    {onSendToAgent && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const name = selectedNode.data.title || '当前节点'
+                          const content = [quickDialogue, quickPrompt || selectedNode.data.subtitle].filter(Boolean).join('｜')
+                          const msg = content
+                            ? `请结合画布节点「${name}」的剧情：${content}\n帮我把画面描述润色得更具体，或顺便续写下一镜。`
+                            : `请帮我为画布节点「${name}」构思一段吸引人的剧情和画面描述。`
+                          onSendToAgent(msg)
+                        }}
+                        className="inline-flex items-center justify-center gap-1 rounded-xl border border-line bg-white/[0.04] py-1.5 text-[11px] font-medium text-gray-200 transition hover:border-lineLight hover:text-white"
+                        title="把该节点剧情一键带入右侧 AI 导演对话"
+                      >
+                        <MessageSquarePlus className="h-3 w-3 text-teal-400" /> 发给AI导演
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -1309,8 +1669,236 @@ const CanvasInner: React.FC<Props> = ({
                   前往剪辑器导出成片
                 </button>
               )}
+
+              {/* 永久删除当前节点按钮（系统主节点不可删） */}
+              {!['script-main', 'style-lock', 'export-final'].includes(selectedNode.id) && (
+                <button
+                  disabled={busy}
+                  onClick={() => void handleDeleteNodes([selectedNode], true)}
+                  className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-red-400/35 bg-red-500/10 py-2 text-xs font-medium text-red-400 transition hover:bg-red-500/20 disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> 删除此节点
+                </button>
+              )}
             </>
           )}
+        </div>
+      )}
+
+      {/* 一句话快速加分镜弹窗 */}
+      {quickPlotOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
+          onClick={() => !busy && setQuickPlotOpen(false)}
+        >
+          <div
+            className="glass-card w-full max-w-md animate-modalIn rounded-3xl p-5 shadow-2xl text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between border-b border-line pb-3">
+              <div className="flex items-center gap-2">
+                <Clapperboard className="h-4 w-4 text-sky-400" />
+                <span className="text-sm font-semibold text-white">写一句话，直接加分镜</span>
+              </div>
+              <button
+                disabled={busy}
+                onClick={() => setQuickPlotOpen(false)}
+                className="rounded-lg p-1 text-gray-400 hover:bg-white/[0.08] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-gray-400">人物台词 / 旁白（可不填）</label>
+                <input
+                  autoFocus
+                  value={quickPlotDialogue}
+                  onChange={(e) => setQuickPlotDialogue(e.target.value)}
+                  placeholder="例如：别动！真正的提单根本不在这个箱子里！"
+                  className="w-full rounded-xl border border-line bg-[#0b0e16] px-3 py-2 text-xs text-white outline-none focus:border-sky-400/60"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-gray-400">画面 / 剧情描述</label>
+                <textarea
+                  rows={3}
+                  value={quickPlotVisual}
+                  onChange={(e) => setQuickPlotVisual(e.target.value)}
+                  placeholder="例如：昏暗仓库灯光闪烁，男主突然转身把手机亮向镜头，对手脸色一变。"
+                  className="w-full rounded-xl border border-line bg-[#0b0e16] p-2.5 text-xs leading-relaxed text-white outline-none focus:border-sky-400/60"
+                />
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 text-[11px] text-gray-300">
+                <input
+                  type="checkbox"
+                  checked={quickPlotAutoGen}
+                  onChange={(e) => setQuickPlotAutoGen(e.target.checked)}
+                  className="rounded border-line"
+                />
+                添加后马上顺手生成首帧图
+              </label>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setQuickPlotOpen(false)}
+                  className="rounded-xl border border-line px-4 py-2 text-gray-300 hover:border-lineLight hover:text-white disabled:opacity-50"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleQuickAddShot()}
+                  className="btn-aurora inline-flex items-center gap-1.5 rounded-xl px-4 py-2 font-semibold disabled:opacity-50"
+                >
+                  {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+                  {busy ? '正在添加...' : '添加到画布'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 新建四/九宫格剧情描述弹窗 */}
+      {gridModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
+          onClick={() => !busy && setGridModalOpen(false)}
+        >
+          <div
+            className="glass-card w-full max-w-lg animate-modalIn rounded-3xl p-5 shadow-2xl text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between border-b border-line pb-3">
+              <div className="flex items-center gap-2">
+                <Grid2x2 className="h-4 w-4 text-teal-400" />
+                <span className="text-sm font-semibold text-white">生成宫格选镜板</span>
+              </div>
+              <button
+                disabled={busy}
+                onClick={() => setGridModalOpen(false)}
+                className="rounded-lg p-1 text-gray-400 hover:bg-white/[0.08] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGridModalSize(4)
+                    if (!gridModalTitle || gridModalTitle === '九宫格选镜板') setGridModalTitle('四宫格选镜板')
+                  }}
+                  className={`flex-1 rounded-xl border py-2 font-semibold transition ${
+                    gridModalSize === 4 ? 'theme-pill-active border-transparent' : 'border-line bg-white/[0.03] text-gray-300'
+                  }`}
+                >
+                  四宫格 (2×2 省算力)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGridModalSize(9)
+                    if (!gridModalTitle || gridModalTitle === '四宫格选镜板') setGridModalTitle('九宫格选镜板')
+                  }}
+                  className={`flex-1 rounded-xl border py-2 font-semibold transition ${
+                    gridModalSize === 9 ? 'theme-pill-active border-transparent' : 'border-line bg-white/[0.03] text-gray-300'
+                  }`}
+                >
+                  九宫格 (3×3 细推演)
+                </button>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-gray-400">节点标题</label>
+                <input
+                  value={gridModalTitle}
+                  onChange={(e) => setGridModalTitle(e.target.value)}
+                  placeholder="例如：仓库对峙四宫格"
+                  className="w-full rounded-xl border border-line bg-[#0b0e16] px-3 py-2 text-xs text-white outline-none focus:border-sky-400/60"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-gray-400">剧情与画面描述（必填）</label>
+                <textarea
+                  rows={4}
+                  autoFocus
+                  value={gridModalPrompt}
+                  onChange={(e) => setGridModalPrompt(e.target.value)}
+                  placeholder="描述这段剧情冲突、出场角色、动作变化与景别节奏。例如：昏暗仓库内绑匪逼问货代交出手机，货代冷静举起提单反击，从远景对峙推到近景眼神特写..."
+                  className="w-full rounded-xl border border-line bg-[#0b0e16] p-2.5 text-xs leading-relaxed text-white outline-none focus:border-sky-400/60"
+                />
+              </div>
+
+              {shots.length > 0 && (
+                <div>
+                  <div className="mb-1 text-[11px] text-gray-400">快速带入已有分镜剧情</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {shots.slice(0, 6).map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => {
+                          const combined = [s.dialogue, s.visual_prompt].filter(Boolean).join('｜')
+                          setGridModalPrompt(combined)
+                          setGridModalTitle(`${s.title} · ${gridModalSize === 9 ? '九' : '四'}宫格`)
+                        }}
+                        className="rounded-full border border-line bg-white/[0.04] px-2.5 py-1 text-[11px] text-gray-300 transition hover:border-sky-400/50 hover:text-white"
+                      >
+                        {s.title}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {assets.some((a) => !!a.image_url && ['character', 'scene', 'prop'].includes(a.asset_type)) && (
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-gray-400">参考角色 / 场景图（可选，用于锁脸锁景）</label>
+                  <select
+                    value={gridModalRefUrl}
+                    onChange={(e) => setGridModalRefUrl(e.target.value)}
+                    className="w-full rounded-xl border border-line bg-[#0b0e16] px-3 py-2 text-xs text-white outline-none focus:border-sky-400/60"
+                  >
+                    <option value="">不使用参考图</option>
+                    {assets
+                      .filter((a) => !!a.image_url && ['character', 'scene', 'prop'].includes(a.asset_type))
+                      .map((a) => (
+                        <option key={a.id} value={a.image_url}>
+                          [{a.badge || a.asset_type}] {a.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setGridModalOpen(false)}
+                  className="rounded-xl border border-line px-4 py-2 text-gray-300 hover:border-lineLight hover:text-white disabled:opacity-50"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleConfirmGenerateGrid()}
+                  className="btn-aurora inline-flex items-center gap-1.5 rounded-xl px-4 py-2 font-semibold disabled:opacity-50"
+                >
+                  {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                  {busy ? '正在生成...' : `开始生成${gridModalSize === 9 ? '九' : '四'}宫格`}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

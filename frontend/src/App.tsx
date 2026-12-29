@@ -122,6 +122,7 @@ export function App() {
   const [view, setView] = useState<ActiveView>('home')
   const [canvasIntent, setCanvasIntent] = useState<CanvasLaunchIntent>(null)
   const [studioPrefillPrompt, setStudioPrefillPrompt] = useState('')
+  const [agentPrefill, setAgentPrefill] = useState('')
   const [modelsOpen, setModelsOpen] = useState(false)
   const [updateOpen, setUpdateOpen] = useState(false)
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckInfo | null>(null)
@@ -414,7 +415,7 @@ export function App() {
             title={
               updateInfo?.has_update
                 ? `发现新版本 v${updateInfo.latest_version}（点击无损覆盖更新）`
-                : `软件更新中心（当前已是最新 v${updateInfo?.current_version || '3.2.0'}）`
+                : `软件更新中心（当前已是最新 v${updateInfo?.current_version || '3.3.0'}）`
             }
             className="relative flex h-9 w-10 items-center justify-center rounded-xl border border-line bg-white/[0.04] text-gray-300 transition hover:border-lineLight hover:text-white"
           >
@@ -686,6 +687,10 @@ export function App() {
                 launchIntent={canvasIntent}
                 onClearLaunchIntent={() => setCanvasIntent(null)}
                 onRefresh={refreshAll}
+                onSendToAgent={(text) => {
+                  setAgentPrefill(text)
+                  setRightOpen(true)
+                }}
                 onSwitchView={(v) => handleOpenView(v)}
                 onToast={showToast}
               />
@@ -726,6 +731,8 @@ export function App() {
               project={detail.project}
               messages={detail.messages}
               models={models}
+              prefillText={agentPrefill}
+              onConsumedPrefill={() => setAgentPrefill('')}
               onUpdated={refreshAll}
               onOpenModels={() => setModelsOpen(true)}
               onToast={showToast}

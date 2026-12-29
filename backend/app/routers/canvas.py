@@ -219,6 +219,7 @@ def _build_canvas_payload(project_id: int, db: Session) -> Dict[str, Any]:
                     "title": f"{s.title} · 首帧图",
                     "badge": f"{s.shot_type} · {s.duration_sec}s",
                     "subtitle": s.dialogue or s.visual_prompt,
+                    "dialogue": s.dialogue or "",
                     "prompt": s.visual_prompt,
                     "imageUrl": s.image_url,
                     "status": s.image_status,
@@ -236,6 +237,7 @@ def _build_canvas_payload(project_id: int, db: Session) -> Dict[str, Any]:
                     "title": f"{s.title} · 视频",
                     "badge": "图生视频" if s.image_url else "文生视频",
                     "subtitle": f"配音：{'已生成' if s.audio_url else '待生成'} | 运镜：{s.camera_motion}",
+                    "dialogue": s.dialogue or "",
                     "prompt": s.visual_prompt,
                     "imageUrl": s.image_url,
                     "mediaUrl": s.video_url,
@@ -466,12 +468,84 @@ async def drop_file_to_canvas(
     y: float = Form(180.0),
     db: Session = Depends(get_db),
 ):
-    """直接将本地图片/视频/音频文件拖进无限画布，自动上传并落点为节点。"""
+    """直接将本地图片/视频/音频/脚本文档（TXT/MD/DOCX/PDF）拖进无限画布，自动落点为节点。"""
     p = db.query(Project).filter(Project.id == project_id).first()
     if not p:
         raise HTTPException(status_code=404, detail="项目不存在")
 
     ext = Path(file.filename or ".png").suffix.lower()
+    if ext in (".txt", ".md", ".docx", ".pdf"):
+        raw_bytes = await file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
+        if len(raw_bytes) > MAX_UPLOAD_MB * 1024 * 1024:
+            raise HTTPException(status_code=413, detail=f"文件超过大小限制（最大 {MAX_UPLOAD_MB} MB）")
+
+        extracted = ""
+        if ext in (".txt", ".md"):
+            for enc in ("utf-8-sig", "utf-8", "gb18030"):
+                try:
+                    extracted = raw_bytes.decode(enc)
+                    break
+                except UnicodeDecodeError:
+                    continue
+        elif ext == ".docx":
+            try:
+                import io
+                from docx import Document
+
+                doc = Document(io.BytesIO(raw_bytes))
+                extracted = "\n".join(par.text.strip() for par in doc.paragraphs if par.text.strip())
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"读取 DOCX 文档失败：{exc}")
+        elif ext == ".pdf":
+            import io
+
+            pdf_text = ""
+            try:
+                from pypdf import PdfReader
+
+                reader = PdfReader(io.BytesIO(raw_bytes))
+                pdf_text = "\n".join((page.extract_text() or "").strip() for page in reader.pages)
+            except ImportError:
+                try:
+                    import fitz  # type: ignore
+
+                    doc = fitz.open(stream=raw_bytes, filetype="pdf")
+                    pdf_text = "\n".join(page.get_text().strip() for page in doc)
+                except ImportError:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="当前环境暂未安装 PDF 文字解析组件，建议先另存为 TXT / DOCX 再拖入，或直接复制文字点「+ 写剧情」粘贴。",
+                    )
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"读取 PDF 失败：{exc}")
+            extracted = pdf_text.strip()
+            if not extracted:
+                raise HTTPException(status_code=400, detail="这个 PDF 里没有可提取的文字（可能是扫描图片版），建议直接粘贴剧情或改用 TXT/DOCX。")
+
+        extracted = extracted.strip()
+        if not extracted:
+            raise HTTPException(status_code=400, detail="文档内容为空，换一个有文字的剧本文件试试吧")
+        clipped = extracted[:3000]
+        a = Asset(
+            project_id=project_id,
+            asset_type="text",
+            name=Path(file.filename or "拖入剧本").stem[:60],
+            badge="拖入剧本",
+            description=clipped[:140],
+            prompt=clipped,
+            status="done",
+            canvas_x=x,
+            canvas_y=y,
+            has_custom_pos=True,
+        )
+        db.add(a)
+        db.commit()
+        db.refresh(a)
+        meta = _get_or_create_meta(db, project_id)
+        _save_node_pos(meta, f"asset-{a.id}", x, y)
+        db.commit()
+        return {"node_id": f"asset-{a.id}", "asset": serialize_asset(a)}
+
     if ext in ALLOWED_IMAGE_EXTS:
         subdir, kind, badge = "images", "image", "拖入图片"
     elif ext in ALLOWED_VIDEO_EXTS:
@@ -479,7 +553,7 @@ async def drop_file_to_canvas(
     elif ext in ALLOWED_AUDIO_EXTS:
         subdir, kind, badge = "audio", "audio", "拖入音频"
     else:
-        raise HTTPException(status_code=400, detail=f"暂不支持拖入「{ext}」格式，请拖入常见图片、视频或音频文件")
+        raise HTTPException(status_code=400, detail=f"暂不支持拖入「{ext}」格式，请拖入图片、视频、音频或 TXT/MD/DOCX/PDF 文档")
 
     filename = f"drop_{uuid.uuid4().hex[:12]}{ext}"
     out_path = STORAGE_DIR / subdir / filename
@@ -585,6 +659,31 @@ async def generate_canvas_grid(
             )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"生成{layout_desc}失败：{exc}")
+
+    target_asset = None
+    if payload.target_asset_id:
+        target_asset = (
+            db.query(Asset)
+            .filter(Asset.id == payload.target_asset_id, Asset.project_id == project_id)
+            .first()
+        )
+
+    if target_asset:
+        target_asset.name = payload.title.strip() or target_asset.name or ("九宫格选镜板" if grid_size == 9 else "四宫格选镜板")
+        target_asset.badge = "九宫格选镜" if grid_size == 9 else "四宫格选镜"
+        target_asset.description = f"点选任意一格可本地无损裁切为独立首帧（0 额外算力）｜{base_prompt[:60]}"
+        target_asset.prompt = base_prompt
+        target_asset.image_history_json = _push_history(
+            getattr(target_asset, "image_history_json", "[]"),
+            url,
+            target_asset.image_url,
+            label=f"{layout_desc}重绘",
+        )
+        target_asset.image_url = url
+        target_asset.status = "done"
+        db.commit()
+        db.refresh(target_asset)
+        return {"node_id": f"asset-{target_asset.id}", "asset": serialize_asset(target_asset)}
 
     x = float(payload.canvas_x if payload.canvas_x is not None else 740.0)
     y = float(payload.canvas_y if payload.canvas_y is not None else 120.0)

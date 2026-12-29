@@ -212,6 +212,7 @@ class GridGenerateRequest(BaseModel):
     ref_image_urls: List[str] = Field(default_factory=list)
     model_config_id: Optional[int] = None
     source_node_id: Optional[str] = None
+    target_asset_id: Optional[int] = None
     canvas_x: Optional[float] = None
     canvas_y: Optional[float] = None
 

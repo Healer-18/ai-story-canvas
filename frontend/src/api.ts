@@ -244,6 +244,7 @@ export const api = {
       ref_image_urls?: string[]
       model_config_id?: number | null
       source_node_id?: string | null
+      target_asset_id?: number | null
       canvas_x?: number
       canvas_y?: number
     },

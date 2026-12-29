@@ -7,6 +7,8 @@ interface Props {
   project: Project
   messages: ChatMessage[]
   models: ModelConfig[]
+  prefillText?: string
+  onConsumedPrefill?: () => void
   onUpdated: () => Promise<void>
   onOpenModels: () => void
   onToast: (t: string, isErr?: boolean) => void
@@ -19,7 +21,16 @@ const STYLE_SWATCHES: Record<string, string> = {
   冷色调电影风格: 'from-slate-900 via-indigo-500 to-slate-200',
 }
 
-export const RightAgentPanel: React.FC<Props> = ({ project, messages, models, onUpdated, onOpenModels, onToast }) => {
+export const RightAgentPanel: React.FC<Props> = ({
+  project,
+  messages,
+  models,
+  prefillText,
+  onConsumedPrefill,
+  onUpdated,
+  onOpenModels,
+  onToast,
+}) => {
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
@@ -37,6 +48,12 @@ export const RightAgentPanel: React.FC<Props> = ({ project, messages, models, on
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
   }, [messages.length])
+
+  useEffect(() => {
+    if (!prefillText) return
+    setInput(prefillText)
+    onConsumedPrefill?.()
+  }, [prefillText, onConsumedPrefill])
 
   const handleUploadScript = async (file: File) => {
     setBusy(true)
