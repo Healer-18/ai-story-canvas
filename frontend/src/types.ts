@@ -187,4 +187,39 @@ export interface LibraryItem {
   updated_at: string
 }
 
+export interface UpdateCheckInfo {
+  current_version: string
+  latest_version: string
+  has_update: boolean
+  release_name: string
+  release_notes: string
+  release_url: string
+  download_url: string
+  asset_name: string
+  asset_size_kb: number
+  published_at: string
+  checked_at: string
+  error: string
+}
+
+export interface UpdateStatusInfo {
+  current_version: string
+  update_repo: string
+  protected_data: string[]
+  backups: { name: string; size_kb: number }[]
+}
+
+export interface UpdateApplyResult {
+  ok: boolean
+  previous_version: string
+  new_version: string
+  updated_files: number
+  protected_skipped: number
+  backup_path: string
+  deps_updated: boolean
+  warnings: string[]
+  restarting: boolean
+  message: string
+}
+
 export type ActiveView = 'assets' | 'library' | 'canvas' | 'storyboard' | 'studio' | 'editor'

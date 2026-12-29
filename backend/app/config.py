@@ -5,7 +5,21 @@ from typing import Iterable, Set
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = BASE_DIR.parent if (BASE_DIR.parent / "frontend").is_dir() else BASE_DIR
 load_dotenv(BASE_DIR / ".env")
+
+
+def _read_app_version() -> str:
+    vf = PROJECT_ROOT / "VERSION"
+    if vf.is_file():
+        txt = vf.read_text(encoding="utf-8", errors="ignore").strip()
+        if txt:
+            return txt.lstrip("vV")
+    return "2.1.0"
+
+
+APP_VERSION = _read_app_version()
+UPDATE_REPO = os.getenv("UPDATE_REPO", "Healer-18/ai-story-canvas").strip() or "Healer-18/ai-story-canvas"
 
 DATABASE_URL = os.getenv(
     "DATABASE_URL",

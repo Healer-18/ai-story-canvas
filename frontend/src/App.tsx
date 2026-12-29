@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
+  ArrowUpCircle,
   Bookmark,
   CheckCircle2,
   Clapperboard,
@@ -27,7 +28,8 @@ import { ModelManagerModal } from './components/ModelManagerModal'
 import { RightAgentPanel } from './components/RightAgentPanel'
 import { StoryboardView } from './components/StoryboardView'
 import { StudioView } from './components/StudioView'
-import type { ActiveView, AppTheme, LibraryItem, ModelConfig, ModelPreset, Project, ProjectDetail } from './types'
+import { UpdateModal } from './components/UpdateModal'
+import type { ActiveView, AppTheme, LibraryItem, ModelConfig, ModelPreset, Project, ProjectDetail, UpdateCheckInfo } from './types'
 
 const BrandLogoStarCurtain: React.FC<{ className?: string }> = ({ className = 'h-9 w-9' }) => (
   <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" className={className}>
@@ -80,6 +82,9 @@ export function App() {
   const [libraryItems, setLibraryItems] = useState<LibraryItem[]>([])
   const [view, setView] = useState<ActiveView>('assets')
   const [modelsOpen, setModelsOpen] = useState(false)
+  const [updateOpen, setUpdateOpen] = useState(false)
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckInfo | null>(null)
+  const [hideUpdateBanner, setHideUpdateBanner] = useState(false)
   const [refreshToken, setRefreshToken] = useState(0)
   const [toast, setToast] = useState<{ text: string; isErr?: boolean } | null>(null)
   const [rightOpen, setRightOpen] = useState(true)
@@ -95,6 +100,17 @@ export function App() {
     document.documentElement.setAttribute('data-theme', theme)
     localStorage.setItem('xingmu_theme', theme)
   }, [theme])
+
+  useEffect(() => {
+    // 启动 2 秒后静默检查一次官方新版本，离线不打扰
+    const timer = window.setTimeout(() => {
+      api
+        .checkUpdate(false)
+        .then((res) => setUpdateInfo(res))
+        .catch(() => {})
+    }, 2000)
+    return () => window.clearTimeout(timer)
+  }, [])
 
   useEffect(() => {
     const start = () => {
@@ -287,7 +303,7 @@ export function App() {
           </nav>
         </div>
 
-        {/* 底部工具按钮（模型配置 & 源码下载） */}
+        {/* 底部工具按钮（模型配置 & 版本更新 & 安装包下载） */}
         <div className="flex flex-col items-center gap-2">
           <button
             onClick={() => setModelsOpen(true)}
@@ -301,10 +317,27 @@ export function App() {
               }`}
             />
           </button>
+          <button
+            onClick={() => setUpdateOpen(true)}
+            title={updateInfo?.has_update ? `发现新版本 v${updateInfo.latest_version}（点击无损覆盖更新）` : `检查软件更新（当前 v${updateInfo?.current_version || '2.1.0'}）`}
+            className={`relative flex h-10 w-10 items-center justify-center rounded-2xl border transition ${
+              updateInfo?.has_update
+                ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                : 'border-line bg-white/[0.03] text-gray-400 hover:border-lineLight hover:bg-white/[0.08] hover:text-white'
+            }`}
+          >
+            <ArrowUpCircle className="h-4 w-4" />
+            {updateInfo?.has_update && (
+              <span className="absolute right-1.5 top-1.5 flex h-2.5 w-2.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0b0d14]" />
+              </span>
+            )}
+          </button>
           <a
             href="/api/download/source"
             download
-            title="下载干净开源源码包 (.zip)"
+            title="下载星幕工坊开箱包 (.zip)"
             className="flex h-10 w-10 items-center justify-center rounded-2xl border border-line bg-white/[0.03] text-gray-400 transition hover:border-lineLight hover:bg-white/[0.08] hover:text-white"
           >
             <Download className="h-4 w-4" />
@@ -430,6 +463,29 @@ export function App() {
             </button>
           </div>
         </header>
+
+        {/* 新版本自动推送横幅（纯覆盖更新，零数据丢失） */}
+        {updateInfo?.has_update && !hideUpdateBanner && (
+          <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-emerald-400/25 bg-gradient-to-r from-emerald-500/[0.12] via-teal-500/[0.08] to-sky-500/[0.08] px-6 py-1.5 text-xs text-emerald-100">
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <ArrowUpCircle className="h-3.5 w-3.5 text-emerald-400" />
+              发现星幕工坊新版本 v{updateInfo.latest_version}（纯覆盖更新，自动备份并完整保留全部项目、素材与 API 密钥）
+            </span>
+            <button
+              onClick={() => setUpdateOpen(true)}
+              className="rounded-full bg-emerald-400 px-2.5 py-0.5 text-[11px] font-semibold text-black transition hover:bg-emerald-300"
+            >
+              立即查看更新
+            </button>
+            <button
+              onClick={() => setHideUpdateBanner(true)}
+              className="ml-auto text-gray-400 transition hover:text-white"
+              title="本次隐藏提醒"
+            >
+              ✕
+            </button>
+          </div>
+        )}
 
         {/* 轻量演示引导条（可关闭） */}
         {!hideTip && models.some((m) => m.is_default && m.provider_type === 'demo' && (m.capability === 'image' || m.capability === 'video')) && (
@@ -557,6 +613,16 @@ export function App() {
         models={models}
         presets={presets}
         onRefresh={loadModels}
+      />
+      <UpdateModal
+        open={updateOpen}
+        onClose={() => setUpdateOpen(false)}
+        info={updateInfo}
+        onInfoChange={(next) => {
+          setUpdateInfo(next)
+          if (next.has_update) setHideUpdateBanner(false)
+        }}
+        onToast={showToast}
       />
 
       {toast && (

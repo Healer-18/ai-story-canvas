@@ -1,4 +1,19 @@
-import type { Asset, CanvasGroup, ExportJob, LibraryItem, ModelConfig, ModelPreset, Project, ProjectDetail, Shot, TtsVoice, WorkflowTemplate } from './types'
+import type {
+  Asset,
+  CanvasGroup,
+  ExportJob,
+  LibraryItem,
+  ModelConfig,
+  ModelPreset,
+  Project,
+  ProjectDetail,
+  Shot,
+  TtsVoice,
+  UpdateApplyResult,
+  UpdateCheckInfo,
+  UpdateStatusInfo,
+  WorkflowTemplate,
+} from './types'
 
 async function req<T>(url: string, options?: RequestInit): Promise<T> {
   const slow = options?.method === 'POST' && /generate|lipsync|export/.test(url)
@@ -271,4 +286,14 @@ export const api = {
     return req<LibraryItem>(`/api/library/${itemId}/upload-image`, { method: 'POST', body: fd })
   },
   deleteLibraryItem: (itemId: number) => req<{ ok: boolean }>(`/api/library/${itemId}`, { method: 'DELETE' }),
+
+  // 健康检查与纯覆盖自动更新
+  health: () => req<{ status: string; version?: string; ffmpeg?: string }>('/api/health'),
+  checkUpdate: (force = false) => req<UpdateCheckInfo>(`/api/updater/check${force ? '?force=true' : ''}`),
+  getUpdaterStatus: () => req<UpdateStatusInfo>('/api/updater/status'),
+  applyUpdate: (download_url?: string) =>
+    req<UpdateApplyResult>('/api/updater/apply', {
+      method: 'POST',
+      body: JSON.stringify({ download_url: download_url || undefined, auto_restart: true }),
+    }),
 }

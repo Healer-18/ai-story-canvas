@@ -10,11 +10,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .config import BASE_DIR, CORS_ORIGINS, FFMPEG_PATH, STORAGE_DIR
+from .config import APP_VERSION, BASE_DIR, CORS_ORIGINS, FFMPEG_PATH, STORAGE_DIR
 from .db import Asset, ChatMessage, ExportJob, ModelConfig, Project, SessionLocal, Shot, WorkflowTemplate, init_db
 from .musetalk_runner import check_musetalk_status
 from .providers import DEFAULT_STYLES
-from .routers import assets, canvas, export, library, models, projects
+from .routers import assets, canvas, export, library, models, projects, updater
 
 
 def _reset_stale_running_jobs():
@@ -310,7 +310,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="星幕工坊 API", version="2.0.0", lifespan=lifespan)
+app = FastAPI(title="星幕工坊 API", version=APP_VERSION, lifespan=lifespan)
 
 allow_wildcard = not CORS_ORIGINS or "*" in CORS_ORIGINS
 app.add_middleware(
@@ -358,6 +358,7 @@ app.include_router(library.router)
 app.include_router(models.router)
 app.include_router(canvas.router)
 app.include_router(export.router)
+app.include_router(updater.router)
 
 
 @app.get("/api/health")
@@ -370,6 +371,7 @@ def health():
         db.close()
     return {
         "status": "ok",
+        "version": APP_VERSION,
         "ffmpeg": FFMPEG_PATH,
         "musetalk": check_musetalk_status(root_override),
     }
@@ -383,7 +385,7 @@ def _build_opensource_zip_bytes() -> io.BytesIO:
         ".py", ".ts", ".tsx", ".js", ".jsx", ".css", ".html", ".json", ".md", ".txt",
         ".bat", ".yml", ".yaml", ".toml", ".conf", ".svg", ".ico", ".png",
     }
-    keep_names = {"Dockerfile", "LICENSE", ".gitignore", ".gitattributes", ".env.example"}
+    keep_names = {"Dockerfile", "LICENSE", "VERSION", ".gitignore", ".gitattributes", ".env.example"}
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -420,7 +422,13 @@ if FRONTEND_DIST.exists():
     @app.get("/{full_path:path}")
     def serve_spa(full_path: str):
         candidate = (FRONTEND_DIST / full_path).resolve()
+        no_cache_headers = {
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            "Pragma": "no-cache",
+        }
         # 只允许读 dist 里面的文件，防止用 ../ 读到密钥和数据库
         if full_path and candidate.is_relative_to(FRONTEND_DIST.resolve()) and candidate.is_file():
+            if candidate.name in ("index.html", "favicon.svg"):
+                return FileResponse(str(candidate), headers=no_cache_headers)
             return FileResponse(str(candidate))
-        return FileResponse(str(FRONTEND_DIST / "index.html"))
+        return FileResponse(str(FRONTEND_DIST / "index.html"), headers=no_cache_headers)
