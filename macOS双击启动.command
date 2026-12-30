@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 PORT="${XINGMU_PORT:-8000}"
 export XINGMU_PORT="${PORT}"
 URL="http://127.0.0.1:${PORT}"
-VERSION="3.4.4"
+VERSION="3.4.5"
 if [ -f "${ROOT}/VERSION" ]; then
   v_read="$(tr -d '[:space:]' < "${ROOT}/VERSION" | sed 's/^[vV]//')"
   [ -n "${v_read}" ] && VERSION="${v_read}"

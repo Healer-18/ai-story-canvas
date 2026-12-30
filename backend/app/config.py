@@ -15,7 +15,7 @@ def _read_app_version() -> str:
         txt = vf.read_text(encoding="utf-8", errors="ignore").strip()
         if txt:
             return txt.lstrip("vV")
-    return "3.4.4"
+    return "3.4.5"
 
 
 APP_VERSION = _read_app_version()

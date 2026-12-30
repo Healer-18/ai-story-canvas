@@ -9,7 +9,7 @@ if (-not $Version) {
   if (Test-Path $verFile) {
     $Version = (Get-Content -LiteralPath $verFile -Raw -ErrorAction SilentlyContinue).Trim().TrimStart("v", "V")
   }
-  if (-not $Version) { $Version = "3.4.4" }
+  if (-not $Version) { $Version = "3.4.5" }
 }
 $env:XINGMU_PORT = "$Port"
 

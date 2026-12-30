@@ -281,6 +281,32 @@ class NoDuplicateJobs:
 
 app.add_middleware(NoDuplicateJobs)
 
+
+class ImmutableMediaCache:
+    """为随机 UUID 命名的生成媒体与预置素材添加长缓存头，消除切页时的重复 304 协商。"""
+
+    def __init__(self, asgi_app):
+        self.app = asgi_app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("method") not in ("GET", "HEAD"):
+            return await self.app(scope, receive, send)
+        path = scope.get("path", "")
+        if not (path.startswith("/media/") or path.startswith("/starter-assets/")):
+            return await self.app(scope, receive, send)
+
+        async def _send(message):
+            if message.get("type") == "http.response.start" and message.get("status") == 200:
+                headers = [(k, v) for (k, v) in (message.get("headers") or []) if k.lower() != b"cache-control"]
+                headers.append((b"cache-control", b"public, max-age=604800, immutable"))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        return await self.app(scope, receive, _send)
+
+
+app.add_middleware(ImmutableMediaCache)
+
 app.mount("/media", StaticFiles(directory=str(STORAGE_DIR)), name="media")
 app.mount("/starter-assets", StaticFiles(directory=str(STARTER_ASSETS_DIR)), name="starter-assets")
 

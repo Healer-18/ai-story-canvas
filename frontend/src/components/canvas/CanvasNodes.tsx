@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { Handle, Position, type NodeProps } from '@xyflow/react'
 import {
   Camera,
@@ -29,8 +29,9 @@ export const KIND_STYLE: Record<string, { border: string; bar: string; badge: st
   export: { border: 'border-white/45', bar: 'from-teal-300 via-sky-300 to-violet-300', badge: 'bg-white/15 text-white' },
 }
 
-export const StudioNode: React.FC<NodeProps> = ({ data, selected }) => {
+const StudioNodeImpl: React.FC<NodeProps> = ({ data, selected }) => {
   const d = data as any
+  const [hovered, setHovered] = useState(false)
   const style = KIND_STYLE[d.kind] || {
     border: 'border-line',
     bar: 'from-gray-500 to-gray-600',
@@ -39,8 +40,8 @@ export const StudioNode: React.FC<NodeProps> = ({ data, selected }) => {
 
   return (
     <div
-      className={`w-[272px] overflow-hidden rounded-2xl border bg-[#0e111b]/95 shadow-[0_14px_32px_rgba(0,0,0,0.55)] backdrop-blur-xl transition-all ${style.border} ${
-        selected ? 'ring-2 ring-sky-400/80 shadow-[0_0_24px_rgba(56,189,248,0.22)]' : ''
+      className={`w-[272px] overflow-hidden rounded-2xl border bg-[#0e111b] shadow-lg transition-shadow duration-150 ${style.border} ${
+        selected ? 'ring-2 ring-sky-400/80 shadow-[0_0_20px_rgba(56,189,248,0.22)]' : ''
       }`}
     >
       <div className={`h-[2px] w-full bg-gradient-to-r ${style.bar}`} />
@@ -69,34 +70,49 @@ export const StudioNode: React.FC<NodeProps> = ({ data, selected }) => {
           <audio src={d.mediaUrl} controls className="h-8 w-full" />
         </div>
       ) : (d.mediaUrl || d.imageUrl) ? (
-        <div className="group/vid relative h-32 w-full overflow-hidden bg-[#06080d]">
+        <div
+          className="relative h-32 w-full overflow-hidden bg-[#06080d]"
+          onMouseEnter={() => {
+            if (d.mediaUrl) setHovered(true)
+          }}
+          onMouseLeave={() => {
+            if (d.mediaUrl) setHovered(false)
+          }}
+        >
           {d.mediaUrl ? (
-            <>
+            hovered || !d.imageUrl ? (
               <video
                 src={d.imageUrl ? d.mediaUrl : `${d.mediaUrl}#t=0.1`}
                 poster={d.imageUrl || undefined}
                 preload="metadata"
-                className="h-full w-full object-cover"
+                autoPlay={hovered}
                 muted
                 loop
                 playsInline
-                onMouseEnter={(e) => {
-                  e.currentTarget.play().catch(() => {})
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.pause()
-                }}
+                className="h-full w-full object-cover"
               />
-              <span className="poster-keep-white pointer-events-none absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-0.5 text-[9px] font-medium text-white backdrop-blur-sm transition group-hover/vid:opacity-0">
-                <Play className="h-2.5 w-2.5 fill-current" /> 悬停预览
-              </span>
-            </>
+            ) : (
+              <img
+                src={d.imageUrl}
+                alt={d.title}
+                loading="lazy"
+                decoding="async"
+                className={`h-full w-full object-cover ${d.kind === 'character' ? 'object-[50%_18%]' : 'object-center'}`}
+              />
+            )
           ) : (
             <img
               src={d.imageUrl}
               alt={d.title}
+              loading="lazy"
+              decoding="async"
               className={`h-full w-full object-cover ${d.kind === 'character' ? 'object-[50%_18%]' : 'object-center'}`}
             />
+          )}
+          {d.mediaUrl && !hovered && (
+            <span className="poster-keep-white pointer-events-none absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded-md bg-black/75 px-1.5 py-0.5 text-[9px] font-medium text-white">
+              <Play className="h-2.5 w-2.5 fill-current" /> 悬停预览
+            </span>
           )}
           {d.kind === 'storyboard_grid' && (
             <span className="poster-keep-white absolute bottom-1.5 right-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[9px] font-semibold text-teal-200">
@@ -104,7 +120,7 @@ export const StudioNode: React.FC<NodeProps> = ({ data, selected }) => {
             </span>
           )}
           {d.turnaroundUrl && (
-            <span className="poster-keep-white absolute left-1.5 top-1.5 rounded-md bg-emerald-500/85 px-1.5 py-0.5 text-[9px] font-semibold text-white">
+            <span className="poster-keep-white absolute left-1.5 top-1.5 rounded-md bg-emerald-500/90 px-1.5 py-0.5 text-[9px] font-semibold text-white">
               3视角锁
             </span>
           )}
@@ -141,20 +157,23 @@ export const StudioNode: React.FC<NodeProps> = ({ data, selected }) => {
   )
 }
 
-export const GroupNode: React.FC<NodeProps> = ({ data, selected }) => {
+const GroupNodeImpl: React.FC<NodeProps> = ({ data, selected }) => {
   const d = data as any
   return (
     <div
-      className={`h-full w-full rounded-3xl border-2 border-dashed bg-sky-500/[0.04] transition ${
-        selected ? 'border-sky-400 shadow-[0_0_24px_rgba(56,189,248,0.2)]' : 'border-sky-400/35'
+      className={`h-full w-full rounded-3xl border-2 border-dashed bg-sky-500/[0.04] transition-colors ${
+        selected ? 'border-sky-400 shadow-[0_0_18px_rgba(56,189,248,0.18)]' : 'border-sky-400/35'
       }`}
     >
-      <div className="inline-flex items-center gap-1.5 rounded-br-2xl rounded-tl-2xl border-b border-r border-sky-400/30 bg-sky-500/15 px-3 py-1 text-[11px] font-semibold text-sky-200 backdrop-blur">
+      <div className="inline-flex items-center gap-1.5 rounded-br-2xl rounded-tl-2xl border-b border-r border-sky-400/30 bg-sky-500/20 px-3 py-1 text-[11px] font-semibold text-sky-200">
         <FolderKanban className="h-3 w-3" />
         <span>{d.label || '工作流模板组'}</span>
       </div>
     </div>
   )
 }
+
+export const StudioNode = React.memo(StudioNodeImpl)
+export const GroupNode = React.memo(GroupNodeImpl)
 
 export const canvasNodeTypes = { studioNode: StudioNode, groupNode: GroupNode }

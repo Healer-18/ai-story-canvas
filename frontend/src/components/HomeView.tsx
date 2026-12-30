@@ -372,7 +372,7 @@ export const HomeView: React.FC<Props> = ({
                     {isCurrent && coverImgs.length > 0 ? (
                       <div className={`grid h-full w-full ${coverImgs.length >= 2 ? 'grid-cols-2' : 'grid-cols-1'} gap-0.5`}>
                         {coverImgs.slice(0, 4).map((img) => (
-                          <img key={img.id} src={img.image_url} alt={img.name} className="h-full w-full object-cover object-[50%_20%]" />
+                          <img key={img.id} src={img.image_url} alt={img.name} loading="lazy" decoding="async" className="h-full w-full object-cover object-[50%_20%]" />
                         ))}
                       </div>
                     ) : (
@@ -383,7 +383,7 @@ export const HomeView: React.FC<Props> = ({
                     )}
                     <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
                     <div className="poster-keep-white absolute inset-x-3 top-3 flex items-center justify-between gap-2 text-xs">
-                      <span className="rounded-full border border-white/15 bg-black/60 px-2.5 py-0.5 backdrop-blur">
+                      <span className="rounded-full border border-white/15 bg-black/75 px-2.5 py-0.5">
                         {p.aspect_ratio} · {p.selected_style || '待定画风'}
                       </span>
                       {isCurrent && (

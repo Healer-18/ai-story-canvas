@@ -53,6 +53,10 @@ async function req<T>(url: string, options?: RequestInit): Promise<T> {
   return res.json()
 }
 
+// 静态配置列表会话级 Promise 缓存，避免每次切页或打开弹窗重复请求
+let _ttsVoicesPromise: Promise<TtsVoice[]> | null = null
+let _modelPresetsPromise: Promise<ModelPreset[]> | null = null
+
 export const api = {
   // 项目与剧本
   listProjects: () => req<Project[]>('/api/projects'),
@@ -115,7 +119,15 @@ export const api = {
   ) => req<Asset>(`/api/assets/${id}/generate-turnaround`, { method: 'POST', body: JSON.stringify(payload) }),
   selectAssetHistory: (id: number, url: string) =>
     req<Asset>(`/api/assets/${id}/select-history`, { method: 'POST', body: JSON.stringify({ url, kind: 'image' }) }),
-  listTtsVoices: () => req<TtsVoice[]>('/api/tts/voices'),
+  listTtsVoices: () => {
+    if (!_ttsVoicesPromise) {
+      _ttsVoicesPromise = req<TtsVoice[]>('/api/tts/voices').catch((err) => {
+        _ttsVoicesPromise = null
+        throw err
+      })
+    }
+    return _ttsVoicesPromise
+  },
   previewTts: (payload: { text: string; voice_name?: string; speed?: number; model_config_id?: number | null }) =>
     req<{ url: string; duration_sec: number }>('/api/tts/preview', { method: 'POST', body: JSON.stringify(payload) }),
   uploadAssetVoice: (id: number, file: File) => {
@@ -200,7 +212,15 @@ export const api = {
 
   // 多模型中心
   listModels: () => req<ModelConfig[]>('/api/models'),
-  listModelPresets: () => req<ModelPreset[]>('/api/models/presets'),
+  listModelPresets: () => {
+    if (!_modelPresetsPromise) {
+      _modelPresetsPromise = req<ModelPreset[]>('/api/models/presets').catch((err) => {
+        _modelPresetsPromise = null
+        throw err
+      })
+    }
+    return _modelPresetsPromise
+  },
   createModel: (payload: any) => req<ModelConfig>('/api/models', { method: 'POST', body: JSON.stringify(payload) }),
   updateModel: (id: number, payload: any) => req<ModelConfig>(`/api/models/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   setDefaultModel: (id: number) => req<ModelConfig>(`/api/models/${id}/set-default`, { method: 'POST' }),

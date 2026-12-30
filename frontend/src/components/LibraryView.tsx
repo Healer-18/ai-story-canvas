@@ -298,7 +298,7 @@ export const LibraryView: React.FC<Props> = ({
               return (
                 <div
                   key={item.id}
-                  className={`glass-card group relative flex flex-col overflow-hidden rounded-2xl transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_20px_44px_-16px_rgba(56,189,248,0.22)] ${
+                  className={`glass-card group relative flex flex-col overflow-hidden rounded-2xl transition-transform duration-150 hover:-translate-y-0.5 hover:shadow-[0_14px_28px_-14px_rgba(56,189,248,0.2)] ${
                     isWide ? 'sm:col-span-2' : ''
                   }`}
                 >
@@ -327,7 +327,9 @@ export const LibraryView: React.FC<Props> = ({
                       <img
                         src={item.image_url}
                         alt={item.name}
-                        className={`h-full w-full object-cover transition duration-500 group-hover:scale-105 ${
+                        loading="lazy"
+                        decoding="async"
+                        className={`h-full w-full object-cover transition-transform duration-300 group-hover:scale-105 ${
                           item.asset_type === 'character' ? 'object-[50%_18%]' : 'object-center'
                         }`}
                       />
@@ -348,24 +350,24 @@ export const LibraryView: React.FC<Props> = ({
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#070910] via-[#070910]/75 to-transparent" />
 
                     <div className="absolute inset-x-3 top-3 flex items-center justify-between gap-2">
-                      <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-medium backdrop-blur-md ${meta.badge}`}>
+                      <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-medium ${meta.badge}`}>
                         {meta.label}
                         {item.badge ? ` · ${item.badge}` : ''}
                       </span>
                       <div className="flex items-center gap-1.5">
                         {item.voice_name && (
-                          <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-400/40 bg-amber-500/80 px-2 py-0.5 text-[10px] font-semibold text-black backdrop-blur">
+                          <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-400/40 bg-amber-500/90 px-2 py-0.5 text-[10px] font-semibold text-black">
                             <Mic className="h-2.5 w-2.5" />
                             {(voiceNameMap[item.voice_name] || item.voice_name).split('（')[0]}
                           </span>
                         )}
                         {item.turnaround_url && (
-                          <span className="rounded-full border border-emerald-400/40 bg-emerald-500/80 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur">
+                          <span className="rounded-full border border-emerald-400/40 bg-emerald-500/90 px-2 py-0.5 text-[10px] font-semibold text-white">
                             3视角已锁
                           </span>
                         )}
                         {item.tags && (
-                          <span className="max-w-[100px] truncate rounded-full bg-black/60 px-2 py-0.5 text-[10px] text-gray-300 backdrop-blur">
+                          <span className="max-w-[100px] truncate rounded-full bg-black/75 px-2 py-0.5 text-[10px] text-gray-300">
                             {item.tags}
                           </span>
                         )}
@@ -380,7 +382,7 @@ export const LibraryView: React.FC<Props> = ({
                       <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                         <button
                           onClick={() => setEditing({ ...item })}
-                          className="rounded-full border border-white/15 bg-black/60 p-1.5 text-gray-200 backdrop-blur-md transition hover:bg-white hover:text-black"
+                          className="rounded-full border border-white/15 bg-black/75 p-1.5 text-gray-200 transition hover:bg-white hover:text-black"
                           title="编辑档案"
                         >
                           <SlidersHorizontal className="h-3.5 w-3.5" />

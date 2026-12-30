@@ -24,7 +24,7 @@ def _read_version() -> str:
                 return v
     except Exception:
         pass
-    return "3.4.4"
+    return "3.4.5"
 
 
 def _wait_health(timeout_sec: int = 30) -> bool:

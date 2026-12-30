@@ -23,11 +23,12 @@ interface Props {
   assets: Asset[]
   models: ModelConfig[]
   onRefresh: () => Promise<void>
+  onPatchShots?: (updater: (prev: Shot[]) => Shot[]) => void
   onSwitchView: (v: ActiveView) => void
   onToast: (t: string, isErr?: boolean) => void
 }
 
-export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, models, onRefresh, onSwitchView, onToast }) => {
+export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, models, onRefresh, onPatchShots, onSwitchView, onToast }) => {
   const [busyKey, setBusyKey] = useState<string>('')
   const [imgModelId, setImgModelId] = useState<string>('')
   const [vidModelId, setVidModelId] = useState<string>('')
@@ -39,6 +40,17 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
   const audioUploadRef = useRef<HTMLInputElement | null>(null)
   const tailUploadRef = useRef<HTMLInputElement | null>(null)
   const uploadShotIdRef = useRef<number | null>(null)
+  const strengthTimersRef = useRef<Record<number, number>>({})
+
+  useEffect(() => {
+    return () => {
+      Object.values(strengthTimersRef.current).forEach((t) => window.clearTimeout(t))
+    }
+  }, [])
+
+  const patchOneShot = (shotId: number, patch: Partial<Shot>) => {
+    onPatchShots?.((prev) => prev.map((it) => (it.id === shotId ? { ...it, ...patch } : it)))
+  }
 
   useEffect(() => {
     api.listTtsVoices().then(setTtsVoices).catch(() => {})
@@ -73,15 +85,18 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
     return '默认音色'
   }
 
-  const flushShotDraft = async (s: Shot) => {
+  const flushShotDraft = async (s: Shot): Promise<boolean> => {
     const d = drafts[s.id]
-    if (!d) return
+    if (!d) return false
     const changed: Partial<Shot> = {}
     if (d.dialogue !== s.dialogue) changed.dialogue = d.dialogue
     if (d.visual_prompt !== s.visual_prompt) changed.visual_prompt = d.visual_prompt
     if (Object.keys(changed).length > 0) {
+      patchOneShot(s.id, changed)
       await api.updateShot(s.id, changed)
+      return true
     }
+    return false
   }
 
   const runBatch = async (target: string, label: string) => {
@@ -118,14 +133,17 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
   }
 
   const moveShot = async (index: number, delta: number) => {
+    const prevOrder = shots
     const next = [...shots]
     const target = index + delta
     if (target < 0 || target >= next.length) return
     ;[next[index], next[target]] = [next[target], next[index]]
+    onPatchShots?.(() => next)
     try {
       await api.reorderShots(projectId, next.map((s) => s.id))
-      await onRefresh()
+      if (!onPatchShots) await onRefresh()
     } catch (err: any) {
+      onPatchShots?.(() => prevOrder)
       onToast(err.message || '调整顺序失败', true)
     }
   }
@@ -296,7 +314,7 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                           }
                         >
                           {assetMap[aid].image_url ? (
-                            <img src={assetMap[aid].image_url} alt={assetMap[aid].name} className="h-4 w-4 rounded-full object-cover object-top ring-1 ring-white/25" />
+                            <img src={assetMap[aid].image_url} alt={assetMap[aid].name} loading="lazy" decoding="async" className="h-4 w-4 rounded-full object-cover object-top ring-1 ring-white/25" />
                           ) : (
                             <span className="ml-1 h-1.5 w-1.5 rounded-full bg-sky-400" />
                           )}
@@ -354,13 +372,16 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                             key={a.id}
                             type="button"
                             onClick={async () => {
+                              const prevIds = s.linked_asset_ids
                               const nextIds = linked
-                                ? s.linked_asset_ids.filter((id) => id !== a.id)
-                                : [...s.linked_asset_ids, a.id]
+                                ? prevIds.filter((id) => id !== a.id)
+                                : [...prevIds, a.id]
+                              patchOneShot(s.id, { linked_asset_ids: nextIds })
                               try {
                                 await api.updateShot(s.id, { linked_asset_ids: nextIds })
-                                await onRefresh()
+                                if (!onPatchShots) await onRefresh()
                               } catch (err: any) {
+                                patchOneShot(s.id, { linked_asset_ids: prevIds })
                                 onToast(err.message || '更新关联失败', true)
                               }
                             }}
@@ -370,7 +391,7 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                                 : 'border-line bg-white/[0.03] text-gray-400 hover:text-white'
                             }`}
                           >
-                            {a.image_url && <img src={a.image_url} className="h-3.5 w-3.5 rounded-full object-cover object-top" />}
+                            {a.image_url && <img src={a.image_url} loading="lazy" decoding="async" className="h-3.5 w-3.5 rounded-full object-cover object-top" />}
                             {a.name}
                           </button>
                         )
@@ -386,14 +407,14 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                     <div className="flex flex-col gap-2">
                       <div className="studio-stage relative flex h-44 items-center justify-center overflow-hidden rounded-2xl border border-line">
                         {s.image_url ? (
-                          <img src={s.image_url} alt={s.title} className="h-full w-full object-cover" />
+                          <img src={s.image_url} alt={s.title} loading="lazy" decoding="async" className="h-full w-full object-cover" />
                         ) : (
                           <div className="text-center text-[11px] text-gray-500">
                             <ImageIcon className="mx-auto mb-1 h-5 w-5 opacity-50" />
                             待生首帧
                           </div>
                         )}
-                        <span className="absolute left-2 top-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] text-gray-200 backdrop-blur">
+                        <span className="absolute left-2 top-2 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] text-gray-200">
                           首帧图
                         </span>
                       </div>
@@ -514,7 +535,7 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                             待生视频
                           </div>
                         )}
-                        <span className="absolute left-2 top-2 rounded-md bg-violet-600/80 px-1.5 py-0.5 text-[10px] text-white backdrop-blur">
+                        <span className="absolute left-2 top-2 rounded-md bg-violet-600/90 px-1.5 py-0.5 text-[10px] text-white">
                           动态视频
                         </span>
                       </div>
@@ -631,10 +652,13 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                               key={mv}
                               type="button"
                               onClick={async () => {
+                                const prevMotion = s.camera_motion
+                                patchOneShot(s.id, { camera_motion: mv })
                                 try {
                                   await api.updateShot(s.id, { camera_motion: mv })
-                                  await onRefresh()
+                                  if (!onPatchShots) await onRefresh()
                                 } catch (err: any) {
+                                  patchOneShot(s.id, { camera_motion: prevMotion })
                                   onToast(err.message || '更新运镜失败', true)
                                 }
                               }}
@@ -654,13 +678,20 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                           min={1}
                           max={10}
                           value={s.camera_strength || 5}
-                          onChange={async (e) => {
-                            try {
-                              await api.updateShot(s.id, { camera_strength: Number(e.target.value) })
-                              await onRefresh()
-                            } catch {
-                              // 忽略
-                            }
+                          onChange={(e) => {
+                            const val = Number(e.target.value)
+                            const prevVal = s.camera_strength || 5
+                            patchOneShot(s.id, { camera_strength: val })
+                            const oldTimer = strengthTimersRef.current[s.id]
+                            if (oldTimer) window.clearTimeout(oldTimer)
+                            strengthTimersRef.current[s.id] = window.setTimeout(async () => {
+                              try {
+                                await api.updateShot(s.id, { camera_strength: val })
+                                if (!onPatchShots) await onRefresh()
+                              } catch {
+                                patchOneShot(s.id, { camera_strength: prevVal })
+                              }
+                            }, 250)
                           }}
                           className="w-20 accent-sky-400"
                         />
@@ -680,8 +711,14 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                           <button
                             type="button"
                             onClick={async () => {
-                              await api.updateShot(s.id, { tail_image_url: '' })
-                              await onRefresh()
+                              const prevTail = s.tail_image_url
+                              patchOneShot(s.id, { tail_image_url: '' })
+                              try {
+                                await api.updateShot(s.id, { tail_image_url: '' })
+                                if (!onPatchShots) await onRefresh()
+                              } catch {
+                                patchOneShot(s.id, { tail_image_url: prevTail })
+                              }
                             }}
                             className="text-gray-400 hover:text-red-400"
                             title="清空尾帧"
@@ -701,8 +738,8 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                           onChange={(e) => setDrafts((prev) => ({ ...prev, [s.id]: { ...draft, dialogue: e.target.value } }))}
                           onBlur={async () => {
                             try {
-                              await flushShotDraft(s)
-                              await onRefresh()
+                              const changed = await flushShotDraft(s)
+                              if (changed && !onPatchShots) await onRefresh()
                             } catch (e: any) {
                               onToast(e.message || '保存台词失败', true)
                             }
@@ -718,8 +755,8 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                           onChange={(e) => setDrafts((prev) => ({ ...prev, [s.id]: { ...draft, visual_prompt: e.target.value } }))}
                           onBlur={async () => {
                             try {
-                              await flushShotDraft(s)
-                              await onRefresh()
+                              const changed = await flushShotDraft(s)
+                              if (changed && !onPatchShots) await onRefresh()
                             } catch (e: any) {
                               onToast(e.message || '保存提示词失败', true)
                             }
@@ -739,9 +776,12 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                           <input
                             defaultValue={s.negative_prompt || ''}
                             onBlur={async (e) => {
+                              const val = e.target.value
+                              if (val === (s.negative_prompt || '')) return
+                              patchOneShot(s.id, { negative_prompt: val })
                               try {
-                                await api.updateShot(s.id, { negative_prompt: e.target.value })
-                                await onRefresh()
+                                await api.updateShot(s.id, { negative_prompt: val })
+                                if (!onPatchShots) await onRefresh()
                               } catch {
                                 // 忽略
                               }
@@ -758,10 +798,14 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                         <select
                           value={s.speaker_asset_id || 0}
                           onChange={async (e) => {
+                            const nextSpeaker = Number(e.target.value)
+                            const prevSpeaker = s.speaker_asset_id || 0
+                            patchOneShot(s.id, { speaker_asset_id: nextSpeaker })
                             try {
-                              await api.updateShot(s.id, { speaker_asset_id: Number(e.target.value) })
-                              await onRefresh()
+                              await api.updateShot(s.id, { speaker_asset_id: nextSpeaker })
+                              if (!onPatchShots) await onRefresh()
                             } catch (err: any) {
+                              patchOneShot(s.id, { speaker_asset_id: prevSpeaker })
                               onToast(err.message || '切换说话角色失败', true)
                             }
                           }}

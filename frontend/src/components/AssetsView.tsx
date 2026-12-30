@@ -369,7 +369,7 @@ export const AssetsView: React.FC<Props> = ({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="筛选角色、场景或关键词..."
-              className="w-52 rounded-full border border-line bg-[#0d1018] py-1.5 pl-8 pr-3 text-xs text-gray-200 outline-none transition-all focus:w-64 focus:border-sky-400/50"
+              className="w-52 rounded-full border border-line bg-[#0d1018] py-1.5 pl-8 pr-3 text-xs text-gray-200 outline-none transition-colors focus:w-64 focus:border-sky-400/50"
             />
           </div>
           {failedCount > 0 && (
@@ -422,7 +422,7 @@ export const AssetsView: React.FC<Props> = ({
                   return (
                     <div
                       key={a.id}
-                      className={`glass-card group relative flex flex-col overflow-hidden rounded-2xl transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_16px_32px_-16px_rgba(0,0,0,0.65)] ${
+                      className={`glass-card group relative flex flex-col overflow-hidden rounded-2xl transition-transform duration-150 hover:-translate-y-0.5 hover:shadow-[0_14px_26px_-14px_rgba(0,0,0,0.6)] ${
                         isWide ? 'sm:col-span-2 lg:col-span-2' : ''
                       }`}
                     >
@@ -445,7 +445,9 @@ export const AssetsView: React.FC<Props> = ({
                           <img
                             src={a.image_url}
                             alt={a.name}
-                            className={`h-full w-full object-cover transition duration-500 group-hover:scale-105 ${
+                            loading="lazy"
+                            decoding="async"
+                            className={`h-full w-full object-cover transition-transform duration-300 group-hover:scale-105 ${
                               g.type === 'character' ? 'object-[50%_18%]' : 'object-center'
                             }`}
                           />
@@ -466,10 +468,10 @@ export const AssetsView: React.FC<Props> = ({
                         <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/65 to-transparent" />
                         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#070910] via-[#070910]/75 to-transparent" />
 
-                        {/* 顶部角标与状态（克制磨砂小标，不抢海报风头） */}
+                        {/* 顶部角标与状态（高对比半透明底色，避免大量磨砂模糊图层拖慢滚动） */}
                         <div className="poster-keep-white absolute inset-x-3 top-3 flex items-center justify-between gap-2">
                           {a.badge ? (
-                            <span className="rounded-full border border-white/15 bg-black/50 px-2.5 py-0.5 text-[10px] font-medium text-gray-100 backdrop-blur-md">
+                            <span className="rounded-full border border-white/15 bg-black/75 px-2.5 py-0.5 text-[10px] font-medium text-gray-100">
                               {a.badge}
                             </span>
                           ) : (
@@ -478,7 +480,7 @@ export const AssetsView: React.FC<Props> = ({
                           <div className="flex items-center gap-1.5">
                             {a.asset_type === 'character' && a.voice_name && (
                               <span
-                                className="inline-flex items-center gap-0.5 rounded-full border border-white/15 bg-black/55 px-2 py-0.5 text-[10px] font-medium text-amber-200 backdrop-blur-md"
+                                className="inline-flex items-center gap-0.5 rounded-full border border-white/15 bg-black/75 px-2 py-0.5 text-[10px] font-medium text-amber-200"
                                 title={`角色专属音色：${voiceNameMap[a.voice_name] || a.voice_name}`}
                               >
                                 <Mic className="h-2.5 w-2.5" />
@@ -486,7 +488,7 @@ export const AssetsView: React.FC<Props> = ({
                               </span>
                             )}
                             {a.asset_type === 'character' && a.turnaround_url && (
-                              <span className="rounded-full border border-emerald-400/35 bg-black/55 px-2 py-0.5 text-[10px] font-medium text-emerald-200 backdrop-blur-md">
+                              <span className="rounded-full border border-emerald-400/35 bg-black/75 px-2 py-0.5 text-[10px] font-medium text-emerald-200">
                                 3视角已锁
                               </span>
                             )}
@@ -511,10 +513,10 @@ export const AssetsView: React.FC<Props> = ({
                               <button
                                 onClick={() => handleGenerateTurnaround(a)}
                                 disabled={busy}
-                                className={`rounded-full border p-1.5 backdrop-blur-md transition disabled:opacity-50 ${
+                                className={`rounded-full border p-1.5 transition disabled:opacity-50 ${
                                   a.turnaround_url
-                                    ? 'border-emerald-400/50 bg-emerald-500/25 text-emerald-200 hover:bg-emerald-400 hover:text-black'
-                                    : 'border-white/15 bg-black/55 text-sky-300 hover:bg-sky-400 hover:text-black'
+                                    ? 'border-emerald-400/50 bg-emerald-500/30 text-emerald-200 hover:bg-emerald-400 hover:text-black'
+                                    : 'border-white/15 bg-black/75 text-sky-300 hover:bg-sky-400 hover:text-black'
                                 }`}
                                 title={a.turnaround_url ? '已锁定正/侧/背三视图（点击重绘三视图）' : '一键生成正/侧/背三视图（锁多角度不变脸）'}
                               >
@@ -524,7 +526,7 @@ export const AssetsView: React.FC<Props> = ({
                             {a.asset_type !== 'script' && (
                               <button
                                 onClick={() => handleSaveToLibrary(a)}
-                                className="rounded-full border border-white/15 bg-black/55 p-1.5 text-teal-300 backdrop-blur-md transition hover:bg-teal-400 hover:text-black"
+                                className="rounded-full border border-white/15 bg-black/75 p-1.5 text-teal-300 transition hover:bg-teal-400 hover:text-black"
                                 title="一键收藏到全局公共素材库（跨项目复用）"
                               >
                                 <BookmarkPlus className="h-3.5 w-3.5" />
@@ -532,7 +534,7 @@ export const AssetsView: React.FC<Props> = ({
                             )}
                             <button
                               onClick={() => openEditor(a)}
-                              className="rounded-full border border-white/15 bg-black/55 p-1.5 text-gray-200 backdrop-blur-md transition hover:bg-white hover:text-black"
+                              className="rounded-full border border-white/15 bg-black/75 p-1.5 text-gray-200 transition hover:bg-white hover:text-black"
                               title="编辑提示词 / 参考图 / 切换模型"
                             >
                               <SlidersHorizontal className="h-3.5 w-3.5" />

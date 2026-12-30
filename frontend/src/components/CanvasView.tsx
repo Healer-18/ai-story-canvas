@@ -45,6 +45,7 @@ import { Director3DModal } from './Director3DModal'
 interface Props {
   projectId: number
   refreshToken: number
+  isActive?: boolean
   models: ModelConfig[]
   shots: Shot[]
   assets?: Asset[]
@@ -61,6 +62,7 @@ interface Props {
 const CanvasInner: React.FC<Props> = ({
   projectId,
   refreshToken,
+  isActive = true,
   models,
   shots,
   assets = [],
@@ -175,13 +177,31 @@ const CanvasInner: React.FC<Props> = ({
     [projectId, activeBoardId, freeBoards],
   )
 
+  const dirtyRef = useRef<boolean>(false)
+  const lastSyncRef = useRef<{ projectId: number; mode: string }>({ projectId, mode: canvasMode })
+
   useEffect(() => {
+    const contextChanged = lastSyncRef.current.projectId !== projectId || lastSyncRef.current.mode !== canvasMode
+    lastSyncRef.current = { projectId, mode: canvasMode }
+    if (!isActive && !contextChanged) {
+      dirtyRef.current = true
+      return
+    }
+    dirtyRef.current = false
     if (canvasMode === 'free') {
       loadFreeBoards()
     } else {
       loadGraph()
     }
-  }, [canvasMode, loadFreeBoards, loadGraph, refreshToken])
+  }, [canvasMode, projectId, loadFreeBoards, loadGraph, refreshToken, isActive])
+
+  useEffect(() => {
+    if (isActive && dirtyRef.current) {
+      dirtyRef.current = false
+      if (canvasMode === 'free') loadFreeBoards()
+      else loadGraph()
+    }
+  }, [isActive, canvasMode, loadFreeBoards, loadGraph])
 
   useEffect(() => {
     if (!launchIntent) return
@@ -231,7 +251,6 @@ const CanvasInner: React.FC<Props> = ({
     try {
       await api.createCanvasEdge(projectId, conn.source, conn.target)
       await onRefresh()
-      await loadGraph()
       onToast('已连线并自动建立上下游参考关联')
     } catch (err: any) {
       onToast(err.message || '连线失败', true)
@@ -250,7 +269,6 @@ const CanvasInner: React.FC<Props> = ({
     try {
       await api.deleteCanvasEdge(projectId, edge.id)
       await onRefresh()
-      await loadGraph()
       onToast('已断开连线')
     } catch (err: any) {
       onToast(err.message || '断开连线失败', true)
@@ -258,7 +276,7 @@ const CanvasInner: React.FC<Props> = ({
   }
 
   const handlePaneClick = (e: React.MouseEvent) => {
-    setSelectedNode(null)
+    if (selectedNode) setSelectedNode(null)
     const now = Date.now()
     if (now - lastPaneClickRef.current < 320) {
       const flowPos = screenToFlowPosition({ x: e.clientX, y: e.clientY })
@@ -339,9 +357,6 @@ const CanvasInner: React.FC<Props> = ({
       setGridModalOpen(false)
       setQuickPrompt(desc)
       await onRefresh()
-      if (canvasMode === 'pipeline') {
-        await loadGraph()
-      }
       onToast(`已按你的剧情生成${gridModalSize === 9 ? '九' : '四'}宫格选镜节点，点击任意一格即可免费切图！`)
     } catch (err: any) {
       onToast(err.message || '生成宫格失败', true)
@@ -430,7 +445,6 @@ const CanvasInner: React.FC<Props> = ({
 
       setSelectedNode(null)
       await onRefresh()
-      await loadGraph()
       if (hasProtected) {
         onToast('已删除选中节点（系统主节点已自动保留）')
       } else if (deletedCount > 0) {
@@ -485,7 +499,6 @@ const CanvasInner: React.FC<Props> = ({
         return
       }
       await onRefresh()
-      await loadGraph()
       onToast('剧情与画面描述已保存')
     } catch (err: any) {
       onToast(err.message || '保存失败', true)
@@ -526,9 +539,6 @@ const CanvasInner: React.FC<Props> = ({
       setQuickPlotDialogue('')
       setQuickPlotVisual('')
       await onRefresh()
-      if (canvasMode === 'pipeline') {
-        await loadGraph()
-      }
       onToast(`已将「分镜 ${nextNum}」直接加入画布${quickPlotAutoGen ? '并开始出图' : ''}！`)
     } catch (err: any) {
       onToast(err.message || '添加分镜失败', true)
@@ -569,7 +579,6 @@ const CanvasInner: React.FC<Props> = ({
       try {
         const created = await api.createQuickCanvasNode(projectId, { asset_type: 'camera3d', name: '3D 机位构图', x: posX, y: posY })
         await onRefresh()
-        await loadGraph()
         if (created.asset?.id) {
           setDirector3DTargetAssetId(created.asset.id)
           setDirector3DOpen(true)
@@ -582,7 +591,6 @@ const CanvasInner: React.FC<Props> = ({
     try {
       await api.createQuickCanvasNode(projectId, { asset_type, x: posX, y: posY })
       await onRefresh()
-      await loadGraph()
       onToast('已在画布新建节点，可拖动右端圆点连线到下游')
     } catch (err: any) {
       onToast(err.message || '新建节点失败', true)
@@ -741,7 +749,6 @@ const CanvasInner: React.FC<Props> = ({
       setTailModalOpen(false)
       setTailPrompt('')
       await onRefresh()
-      await loadGraph()
       onToast(`尾帧连续续拍完成，已串联新增 ${res.created_count} 段分镜！`)
     } catch (err: any) {
       onToast(err.message || '尾帧续拍失败', true)
@@ -857,7 +864,6 @@ const CanvasInner: React.FC<Props> = ({
       }
       const res = await api.applyWorkflowTemplate(projectId, t.id)
       await onRefresh()
-      await loadGraph()
       if (res.focus) {
         window.setTimeout(() => {
           setCenter(res.focus!.x, res.focus!.y, { zoom: 0.78, duration: 450 })
@@ -946,9 +952,6 @@ const CanvasInner: React.FC<Props> = ({
         return
       }
       await onRefresh()
-      if (canvasMode === 'pipeline') {
-        await loadGraph()
-      }
       onToast(`节点「${d.title}」已按最新剧情执行完成`)
     } catch (err: any) {
       onToast(err.message || '节点生成失败', true)
@@ -963,7 +966,6 @@ const CanvasInner: React.FC<Props> = ({
     try {
       const res = await api.runCanvasDownstream(projectId, selectedNode.id, nodeModelId ? Number(nodeModelId) : null)
       await onRefresh()
-      await loadGraph()
       onToast(
         `下游连跑完成：成功 ${res.executed_count} 个节点${res.failed_count ? `，失败 ${res.failed_count} 个` : ''}`,
         res.failed_count > 0,
@@ -987,7 +989,6 @@ const CanvasInner: React.FC<Props> = ({
         source_node_id: selectedNode.id,
       })
       await onRefresh()
-      await loadGraph()
       onToast('剧情推演画面已生成并自动连线到画布！')
     } catch (err: any) {
       onToast(err.message || '推演失败', true)
@@ -1006,7 +1007,6 @@ const CanvasInner: React.FC<Props> = ({
     try {
       await api.dropFileToCanvas(projectId, file, pos.x, pos.y)
       await onRefresh()
-      await loadGraph()
       onToast(`已将本地素材「${file.name}」落点到画布`)
     } catch (err: any) {
       onToast(err.message || '拖入文件失败', true)
@@ -1518,7 +1518,6 @@ const CanvasInner: React.FC<Props> = ({
                               target_shot_id: splitTargetShotId ? Number(splitTargetShotId) : null,
                             })
                             await onRefresh()
-                            await loadGraph()
                             onToast(`已无损切出第 #${i + 1} 格高清画面！`)
                           } catch (err: any) {
                             onToast(err.message || '切图失败', true)
@@ -2296,7 +2295,6 @@ const CanvasInner: React.FC<Props> = ({
             await api.updateAsset(targetId, { prompt: metaText, description: metaText })
           }
           await onRefresh()
-          await loadGraph()
           onToast('3D 机位构图已生成到画布！把它的右端圆点连到任意分镜即可控图')
         }}
       />

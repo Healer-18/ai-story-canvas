@@ -146,6 +146,7 @@ export function App() {
   const [presets, setPresets] = useState<ModelPreset[]>([])
   const [libraryItems, setLibraryItems] = useState<LibraryItem[]>([])
   const [view, setView] = useState<ActiveView>(readInitialView)
+  const [visitedViews, setVisitedViews] = useState<Set<ActiveView>>(() => new Set([readInitialView()]))
   const [canvasIntent, setCanvasIntent] = useState<CanvasLaunchIntent>(null)
   const [studioPrefillPrompt, setStudioPrefillPrompt] = useState('')
   const [agentPrefill, setAgentPrefill] = useState('')
@@ -285,12 +286,24 @@ export function App() {
   }, [activeProjectId, loadDetail, showToast])
 
   const refreshAll = useCallback(async () => {
-    if (activeProjectId != null) await loadDetail(activeProjectId)
-    await loadProjects()
+    await Promise.all([
+      activeProjectId != null ? loadDetail(activeProjectId) : Promise.resolve(),
+      loadProjects(),
+    ])
   }, [activeProjectId, loadDetail, loadProjects])
+
+  const patchDetail = useCallback((updater: (prev: ProjectDetail) => ProjectDetail) => {
+    setDetail((prev) => (prev ? updater(prev) : prev))
+  }, [])
 
   const handleOpenView = useCallback((nextView: ActiveView, intent: CanvasLaunchIntent = null) => {
     setView(nextView)
+    setVisitedViews((prev) => {
+      if (prev.has(nextView)) return prev
+      const next = new Set(prev)
+      next.add(nextView)
+      return next
+    })
     setCanvasIntent(nextView === 'canvas' ? intent : null)
   }, [])
 
@@ -647,8 +660,8 @@ export function App() {
 
         {/* 主内容 + 默认收起的 AI 导演侧栏 */}
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <main className="min-w-0 flex-1 overflow-hidden">
-            {view === 'home' ? (
+          <main className="relative min-w-0 flex-1 overflow-hidden">
+            {view === 'home' && (
               <HomeView
                 projects={projects}
                 activeProjectId={activeProjectId}
@@ -662,7 +675,8 @@ export function App() {
                 onOpenView={handleOpenView}
                 onToast={showToast}
               />
-            ) : view === 'remake' ? (
+            )}
+            {view === 'remake' && (
               <RemakeView
                 projectId={activeProjectId}
                 projectName={project?.name || ''}
@@ -677,7 +691,8 @@ export function App() {
                 onSwitchView={(v) => handleOpenView(v)}
                 onToast={showToast}
               />
-            ) : view === 'prompt_lab' ? (
+            )}
+            {view === 'prompt_lab' && (
               <PromptLabView
                 projectId={activeProjectId}
                 assets={detail?.assets || []}
@@ -691,13 +706,15 @@ export function App() {
                 onSwitchView={(v) => handleOpenView(v)}
                 onToast={showToast}
               />
-            ) : view === 'guide' ? (
+            )}
+            {view === 'guide' && (
               <GuideView
                 onSwitchView={(v) => handleOpenView(v)}
                 onOpenModels={() => setModelsOpen(true)}
                 onOpenUpdate={() => setUpdateOpen(true)}
               />
-            ) : view === 'extensions' ? (
+            )}
+            {view === 'extensions' && (
               <ExtensionsView
                 updateInfo={updateInfo}
                 onOpenUpdateModal={() => setUpdateOpen(true)}
@@ -707,62 +724,78 @@ export function App() {
                 }}
                 onToast={showToast}
               />
-            ) : !detail ? (
+            )}
+            {!detail && (view === 'assets' || view === 'library' || view === 'canvas' || view === 'storyboard' || view === 'studio' || view === 'editor') && (
               <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-gray-400">
                 <div className="h-8 w-8 animate-spin rounded-full border-2 border-sky-400/30 border-t-sky-400" />
                 <span>正在唤醒工作台...</span>
               </div>
-            ) : view === 'assets' ? (
-              <AssetsView
-                projectId={detail.project.id}
-                assets={detail.assets}
-                shots={detail.shots}
-                models={models}
-                exportCount={detail.exports.length}
-                onRefresh={refreshAll}
-                onRefreshLibrary={loadLibrary}
-                onSwitchView={(v) => handleOpenView(v)}
-                onToast={showToast}
-              />
-            ) : view === 'library' ? (
-              <LibraryView
-                projectId={detail.project.id}
-                projectName={detail.project.name}
-                items={libraryItems}
-                onRefreshLibrary={loadLibrary}
-                onRefreshProject={refreshAll}
-                onToast={showToast}
-              />
-            ) : view === 'canvas' ? (
-              <CanvasView
-                projectId={detail.project.id}
-                refreshToken={refreshToken}
-                models={models}
-                shots={detail.shots}
-                assets={detail.assets}
-                libraryItems={libraryItems}
-                theme={theme}
-                launchIntent={canvasIntent}
-                onClearLaunchIntent={() => setCanvasIntent(null)}
-                onRefresh={refreshAll}
-                onSendToAgent={(text) => {
-                  setAgentPrefill(text)
-                  setRightOpen(true)
-                }}
-                onSwitchView={(v) => handleOpenView(v)}
-                onToast={showToast}
-              />
-            ) : view === 'storyboard' ? (
-              <StoryboardView
-                projectId={detail.project.id}
-                shots={detail.shots}
-                assets={detail.assets}
-                models={models}
-                onRefresh={refreshAll}
-                onSwitchView={(v) => handleOpenView(v)}
-                onToast={showToast}
-              />
-            ) : view === 'studio' ? (
+            )}
+            {detail && visitedViews.has('assets') && (
+              <div className={view === 'assets' ? 'h-full w-full' : 'hidden'}>
+                <AssetsView
+                  projectId={detail.project.id}
+                  assets={detail.assets}
+                  shots={detail.shots}
+                  models={models}
+                  exportCount={detail.exports.length}
+                  onRefresh={refreshAll}
+                  onRefreshLibrary={loadLibrary}
+                  onSwitchView={(v) => handleOpenView(v)}
+                  onToast={showToast}
+                />
+              </div>
+            )}
+            {detail && visitedViews.has('library') && (
+              <div className={view === 'library' ? 'h-full w-full' : 'hidden'}>
+                <LibraryView
+                  projectId={detail.project.id}
+                  projectName={detail.project.name}
+                  items={libraryItems}
+                  onRefreshLibrary={loadLibrary}
+                  onRefreshProject={refreshAll}
+                  onToast={showToast}
+                />
+              </div>
+            )}
+            {detail && visitedViews.has('canvas') && (
+              <div className={view === 'canvas' ? 'h-full w-full' : 'hidden'}>
+                <CanvasView
+                  projectId={detail.project.id}
+                  refreshToken={refreshToken}
+                  isActive={view === 'canvas'}
+                  models={models}
+                  shots={detail.shots}
+                  assets={detail.assets}
+                  libraryItems={libraryItems}
+                  theme={theme}
+                  launchIntent={canvasIntent}
+                  onClearLaunchIntent={() => setCanvasIntent(null)}
+                  onRefresh={refreshAll}
+                  onSendToAgent={(text) => {
+                    setAgentPrefill(text)
+                    setRightOpen(true)
+                  }}
+                  onSwitchView={(v) => handleOpenView(v)}
+                  onToast={showToast}
+                />
+              </div>
+            )}
+            {detail && visitedViews.has('storyboard') && (
+              <div className={view === 'storyboard' ? 'h-full w-full' : 'hidden'}>
+                <StoryboardView
+                  projectId={detail.project.id}
+                  shots={detail.shots}
+                  assets={detail.assets}
+                  models={models}
+                  onRefresh={refreshAll}
+                  onPatchShots={(updater) => patchDetail((prev) => ({ ...prev, shots: updater(prev.shots) }))}
+                  onSwitchView={(v) => handleOpenView(v)}
+                  onToast={showToast}
+                />
+              </div>
+            )}
+            {detail && view === 'studio' && (
               <StudioView
                 projectId={detail.project.id}
                 assets={detail.assets}
@@ -773,14 +806,17 @@ export function App() {
                 onRefresh={refreshAll}
                 onToast={showToast}
               />
-            ) : (
-              <EditorView
-                project={detail.project}
-                shots={detail.shots}
-                exportsList={detail.exports}
-                onRefresh={refreshAll}
-                onToast={showToast}
-              />
+            )}
+            {detail && visitedViews.has('editor') && (
+              <div className={view === 'editor' ? 'h-full w-full' : 'hidden'}>
+                <EditorView
+                  project={detail.project}
+                  shots={detail.shots}
+                  exportsList={detail.exports}
+                  onRefresh={refreshAll}
+                  onToast={showToast}
+                />
+              </div>
             )}
           </main>
 

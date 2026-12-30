@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 import uuid
 from pathlib import Path
 from typing import Dict, Tuple
@@ -36,7 +37,17 @@ def get_musetalk_paths(root_override: str = "") -> Dict[str, Path]:
     }
 
 
-def check_musetalk_status(root_override: str = "") -> Dict[str, object]:
+_MUSETALK_STATUS_CACHE: Dict[str, Tuple[float, Dict[str, object]]] = {}
+_MUSETALK_CACHE_TTL = 30.0
+
+
+def check_musetalk_status(root_override: str = "", force: bool = False) -> Dict[str, object]:
+    cache_key = (root_override or "").strip() or MUSETALK_ROOT
+    now = time.monotonic()
+    if not force:
+        hit = _MUSETALK_STATUS_CACHE.get(cache_key)
+        if hit and (now - hit[0]) < _MUSETALK_CACHE_TTL:
+            return hit[1]
     paths = get_musetalk_paths(root_override)
     py_ok = paths["python"].exists()
     unet_ok = paths["unet"].exists()
@@ -48,7 +59,7 @@ def check_musetalk_status(root_override: str = "") -> Dict[str, object]:
         if ready
         else f"环境未完全就绪（目录：{paths['root']}）：Python={py_ok}，权重={unet_ok}，配置={cfg_ok}，FFmpeg={ff_ok}"
     )
-    return {
+    res: Dict[str, object] = {
         "ready": ready,
         "root": str(paths["root"]),
         "python_exists": py_ok,
@@ -56,6 +67,8 @@ def check_musetalk_status(root_override: str = "") -> Dict[str, object]:
         "ffmpeg_exists": ff_ok,
         "message": msg,
     }
+    _MUSETALK_STATUS_CACHE[cache_key] = (now, res)
+    return res
 
 
 def _ensure_video_input(src_path: Path, out_video_path: Path, fps: int = 25, duration_sec: float = 5.0) -> Path:
