@@ -2,8 +2,14 @@
 set -e
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-PORT=8000
+PORT="${XINGMU_PORT:-8000}"
+export XINGMU_PORT="${PORT}"
 URL="http://127.0.0.1:${PORT}"
+VERSION="3.4.4"
+if [ -f "${ROOT}/VERSION" ]; then
+  v_read="$(tr -d '[:space:]' < "${ROOT}/VERSION" | sed 's/^[vV]//')"
+  [ -n "${v_read}" ] && VERSION="${v_read}"
+fi
 LOG_DIR="${ROOT}/backend/data/logs"
 mkdir -p "${LOG_DIR}"
 STARTUP_LOG="${LOG_DIR}/startup.log"
@@ -21,7 +27,7 @@ is_healthy() {
 if ! is_healthy; then
   VENV="${ROOT}/backend/.venv"
   PY="${VENV}/bin/python"
-  if [ ! -x "${PY}" ] || ! "${PY}" -c "import fastapi, uvicorn, sqlalchemy, pydantic, multipart, httpx, PIL, docx, edge_tts, dotenv" >/dev/null 2>&1; then
+  if [ ! -x "${PY}" ] || ! "${PY}" -c "import fastapi, uvicorn, sqlalchemy, pydantic, multipart, httpx, PIL, docx, pypdf, edge_tts, dotenv" >/dev/null 2>&1; then
     SYS_PY=""
     for cand in /opt/homebrew/bin/python3 /usr/local/bin/python3 "$(command -v python3 || true)"; do
       if [ -n "${cand}" ] && [ -x "${cand}" ]; then
@@ -47,16 +53,27 @@ fi
 
 PROFILE="${ROOT}/backend/data/_client_profile"
 mkdir -p "${PROFILE}"
-APP_URL="${URL}/?v=3.4.3"
+APP_URL="${URL}/?v=${VERSION}"
+
+open_browser_fallback() {
+  if [ -d "/Applications/Google Chrome.app" ]; then
+    open -na "Google Chrome" --args --user-data-dir="${PROFILE}" --no-first-run --no-default-browser-check --app="${APP_URL}" --new-window >/dev/null 2>&1 &
+  elif [ -d "/Applications/Microsoft Edge.app" ]; then
+    open -na "Microsoft Edge" --args --user-data-dir="${PROFILE}" --no-first-run --no-default-browser-check --app="${APP_URL}" --new-window >/dev/null 2>&1 &
+  else
+    open "${APP_URL}" >/dev/null 2>&1 &
+  fi
+}
 
 if [ -f "${ROOT}/backend/desktop_shell.py" ] && [ -x "${ROOT}/backend/.venv/bin/python" ] && "${ROOT}/backend/.venv/bin/python" -c "import webview" >/dev/null 2>&1; then
-  nohup "${ROOT}/backend/.venv/bin/python" "${ROOT}/backend/desktop_shell.py" >/dev/null 2>&1 &
-elif [ -d "/Applications/Google Chrome.app" ]; then
-  open -na "Google Chrome" --args --user-data-dir="${PROFILE}" --no-first-run --no-default-browser-check --app="${APP_URL}" --new-window >/dev/null 2>&1 &
-elif [ -d "/Applications/Microsoft Edge.app" ]; then
-  open -na "Microsoft Edge" --args --user-data-dir="${PROFILE}" --no-first-run --no-default-browser-check --app="${APP_URL}" --new-window >/dev/null 2>&1 &
+  nohup "${ROOT}/backend/.venv/bin/python" "${ROOT}/backend/desktop_shell.py" >> "${STARTUP_LOG}" 2>&1 &
+  SHELL_PID=$!
+  sleep 1
+  if ! kill -0 "${SHELL_PID}" >/dev/null 2>&1; then
+    open_browser_fallback
+  fi
 else
-  open "${APP_URL}" >/dev/null 2>&1 &
+  open_browser_fallback
 fi
 
 # 自动关闭触发启动的终端窗口，保持桌面清爽

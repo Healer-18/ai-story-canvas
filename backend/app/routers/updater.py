@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 import zipfile
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 import httpx
 from pydantic import BaseModel
 
@@ -376,7 +376,7 @@ def _extract_overlay_zip(zip_path: Path) -> Tuple[int, int, List[str], str]:
 
 
 @router.post("/apply")
-async def apply_update(payload: UpdateApplyRequest = UpdateApplyRequest()):
+async def apply_update(request: Request, payload: UpdateApplyRequest = UpdateApplyRequest()):
     """一键下载最新程序包并执行纯覆盖更新：自动备份数据库、100% 保留用户资料、增量补齐依赖并平滑重启。"""
     download_url = (payload.download_url or "").strip()
     if not download_url:
@@ -441,7 +441,11 @@ async def apply_update(payload: UpdateApplyRequest = UpdateApplyRequest()):
     _CHECK_CACHE["data"] = None
 
     if payload.auto_restart:
-        _schedule_self_restart(port=8000)
+        try:
+            current_port = int(request.url.port or os.getenv("XINGMU_PORT", "8000"))
+        except Exception:
+            current_port = 8000
+        _schedule_self_restart(port=current_port)
 
     return {
         "ok": True,

@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react'
 import { api } from '../api'
+import { appAlert, appConfirm } from './AppDialog'
 import type { ActiveView, Asset, AssetType, ModelConfig, Shot, TtsVoice } from '../types'
 
 interface Props {
@@ -99,9 +100,15 @@ export const AssetsView: React.FC<Props> = ({
   const progressPct = coreAssets.length > 0 ? Math.round((readyCoreCount / coreAssets.length) * 100) : 0
   const failedCount = useMemo(() => assets.filter((a) => a.status === 'failed').length, [assets])
 
+  const nonScriptAssets = useMemo(() => assets.filter((a) => a.asset_type !== 'script'), [assets])
+
   const filtered = useMemo(() => {
     return assets.filter((a) => {
-      if (tab !== 'all' && a.asset_type !== tab) return false
+      if (tab === 'all') {
+        if (a.asset_type === 'script') return false
+      } else if (a.asset_type !== tab) {
+        return false
+      }
       if (query.trim() && !`${a.name}${a.description}${a.prompt}`.toLowerCase().includes(query.trim().toLowerCase())) {
         return false
       }
@@ -121,7 +128,7 @@ export const AssetsView: React.FC<Props> = ({
     try {
       let only_missing = target === 'assets'
       if (only_missing && coreAssets.length > 0 && coreAssets.every((a) => a.image_url)) {
-        if (!window.confirm(`${coreAssets.length} 个核心资产都已经有图了。要全部重做吗？真实模型会重新扣费。`)) return
+        if (!(await appConfirm(`${coreAssets.length} 个核心资产都已经有图了。要全部重做吗？真实模型会重新扣费。`, { title: '确认全部重做' }))) return
         only_missing = false
       }
       const res = await api.batchGenerate(projectId, {
@@ -129,7 +136,7 @@ export const AssetsView: React.FC<Props> = ({
         asset_types: ['character', 'scene', 'prop'],
         only_missing,
       })
-      if (res.fail_count) window.alert(`失败 ${res.fail_count} 项，原因：\n\n${res.errors.join('\n\n')}`)
+      if (res.fail_count) await appAlert(`失败 ${res.fail_count} 项，原因：\n\n${res.errors.join('\n\n')}`, { title: '部分资产生成失败' })
       await onRefresh()
       onToast(
         `批量处理完成：成功 ${res.ok_count} 项${res.fail_count ? `，失败 ${res.fail_count} 项` : ''}`,
@@ -331,7 +338,7 @@ export const AssetsView: React.FC<Props> = ({
               tab === 'all' ? 'bg-white font-semibold text-black shadow' : 'text-gray-400 hover:text-white'
             }`}
           >
-            全部 {assets.length}
+            全部 {nonScriptAssets.length}
           </button>
           {(['character', 'scene', 'prop', 'image', 'video', 'script'] as AssetType[]).map((t) => {
             const cnt = counts[t] || 0
@@ -362,7 +369,7 @@ export const AssetsView: React.FC<Props> = ({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="筛选角色、场景或关键词..."
-              className="w-40 rounded-full border border-line bg-[#0d1018] py-1.5 pl-8 pr-3 text-xs text-gray-200 outline-none transition-all focus:w-52 focus:border-sky-400/50"
+              className="w-52 rounded-full border border-line bg-[#0d1018] py-1.5 pl-8 pr-3 text-xs text-gray-200 outline-none transition-all focus:w-64 focus:border-sky-400/50"
             />
           </div>
           {failedCount > 0 && (
@@ -411,18 +418,18 @@ export const AssetsView: React.FC<Props> = ({
               <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                 {g.items.map((a) => {
                   const busy = !!genBusyMap[a.id] || a.status === 'running'
-                  const isWide = g.type === 'scene'
+                  const isWide = g.type === 'scene' && g.items.length >= 2
                   return (
                     <div
                       key={a.id}
                       className={`glass-card group relative flex flex-col overflow-hidden rounded-2xl transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_16px_32px_-16px_rgba(0,0,0,0.65)] ${
-                        isWide ? 'sm:col-span-2' : ''
+                        isWide ? 'sm:col-span-2 lg:col-span-2' : ''
                       }`}
                     >
                       {/* 海报视觉区 */}
                       <div
                         onClick={() => openEditor(a)}
-                        className={`relative cursor-pointer overflow-hidden bg-[#090c14] ${isWide ? 'h-60' : 'h-56'}`}
+                        className={`relative cursor-pointer overflow-hidden bg-[#090c14] ${g.type === 'scene' ? 'h-56' : 'h-56'}`}
                       >
                         {a.media_url ? (
                           <video
@@ -863,7 +870,7 @@ export const AssetsView: React.FC<Props> = ({
                 <div className="flex items-center gap-2 pt-2">
                   <button
                     onClick={async () => {
-                      if (!window.confirm('确定删除这个资产吗？删除后对应磁盘文件也会清理且无法找回。')) return
+                      if (!(await appConfirm('确定删除这个资产吗？删除后对应磁盘文件也会清理且无法找回。', { danger: true }))) return
                       try {
                         await api.deleteAsset(editing.id)
                         setEditing(null)

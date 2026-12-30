@@ -15,7 +15,7 @@ def _read_app_version() -> str:
         txt = vf.read_text(encoding="utf-8", errors="ignore").strip()
         if txt:
             return txt.lstrip("vV")
-    return "2.1.0"
+    return "3.4.4"
 
 
 APP_VERSION = _read_app_version()
@@ -92,9 +92,8 @@ def detect_ffmpeg() -> str:
     found = shutil.which("ffmpeg")
     if found:
         return found
-    # 兼容 Windows 常见安装路径与本地 MuseTalk 内置路径
+    # 兼容 Windows 常见安装路径
     candidates = [
-        r"D:\MuseTalk\tools\ffmpeg\bin\ffmpeg.exe",
         r"C:\ffmpeg\bin\ffmpeg.exe",
         r"C:\Program Files\ffmpeg\bin\ffmpeg.exe",
     ]
@@ -136,4 +135,4 @@ def detect_cjk_font() -> str:
 FFMPEG_PATH = detect_ffmpeg()
 FFPROBE_PATH = detect_ffprobe()
 CJK_FONT_PATH = detect_cjk_font()
-MUSETALK_ROOT = os.getenv("MUSETALK_ROOT", r"D:\MuseTalk")
+MUSETALK_ROOT = os.getenv("MUSETALK_ROOT", "").strip()

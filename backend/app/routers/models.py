@@ -148,7 +148,7 @@ MODEL_PRESETS = [
         "label": "本地 MuseTalk v1.5（对口型视频）",
         "capability": "video",
         "provider_type": "musetalk_local",
-        "base_url": "D:\\MuseTalk",
+        "base_url": "",
         "model_name": "musetalk-v1.5",
     },
     {
@@ -199,7 +199,8 @@ def update_model(model_id: int, payload: ModelConfigUpdate, db: Session = Depend
         raise HTTPException(status_code=404, detail="模型配置不存在")
     data = payload.model_dump(exclude_unset=True)
     if data.get("is_default"):
-        db.query(ModelConfig).filter(ModelConfig.capability == m.capability).update({"is_default": False})
+        target_cap = data.get("capability", m.capability)
+        db.query(ModelConfig).filter(ModelConfig.capability == target_cap).update({"is_default": False})
     if "extra" in data:
         m.extra_json = json.dumps(data.pop("extra") or {}, ensure_ascii=False)
     # 如果前端传入空 api_key 且没有打算清空，保留原密钥
@@ -236,7 +237,7 @@ def delete_model(model_id: int, db: Session = Depends(get_db)):
 
 def _infer_capability(model_id: str) -> str:
     low = (model_id or "").lower()
-    if any(k in low for k in ("veo", "sora", "kling", "seedance", "video", "wan", "hailuo", "vidu", "runway", "luma", "cogvideo", "minimax-video")):
+    if any(k in low for k in ("veo", "sora", "kling", "seedance", "video", "wan", "happywan", "hailuo", "vidu", "runway", "luma", "cogvideo", "minimax-video", "minimax-h", "muse-video")):
         return "video"
     if any(k in low for k in ("imagen", "image", "flux", "seedream", "dall-e", "cogview", "sdxl", "banana", "qwen-image", "gpt-image")):
         return "image"
@@ -248,6 +249,7 @@ def _infer_capability(model_id: str) -> str:
 @router.post("/discover")
 async def discover_models(payload: ModelDiscoverRequest):
     """根据用户填写的 Base URL 与 API Key，自动拉取平台全部可用模型列表并智能归类。"""
+    import re
     import httpx
     from ..network_helper import humanize_exception, humanize_http_error
     from ..providers import _gateway_v1, _is_unified_gateway, _normalize_base_url
@@ -255,6 +257,8 @@ async def discover_models(payload: ModelDiscoverRequest):
     raw_url = (payload.base_url or "").strip()
     if not raw_url.startswith("http"):
         return {"ok": False, "models": [], "count": 0, "message": "请先填写以 http:// 或 https:// 开头的接口地址"}
+    if re.search(r"[\u4e00-\u9fff]", raw_url):
+        return {"ok": False, "models": [], "count": 0, "message": "接口地址里包含中文占位符（如「你的业务空间ID」），请先替换为真实平台地址或 ID 后再试"}
 
     base = _gateway_v1(raw_url) if _is_unified_gateway(raw_url) else _normalize_base_url(raw_url)
     url = f"{base}/models"

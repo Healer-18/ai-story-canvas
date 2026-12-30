@@ -24,7 +24,7 @@ def _read_version() -> str:
                 return v
     except Exception:
         pass
-    return "3.1.1"
+    return "3.4.4"
 
 
 def _wait_health(timeout_sec: int = 30) -> bool:
@@ -104,6 +104,10 @@ def main() -> None:
     title = "星幕工坊"
     api = WindowApi()
 
+    win_bg = os.getenv("XINGMU_WIN_BG", "").strip()
+    if not win_bg:
+        # 若用户上次选择的是浅色主题（paper / glacier），窗口底色尽量匹配，减少启动闪黑
+        win_bg = "#0B0C0E"
     win = webview.create_window(
         title=title,
         url=f"{URL}/?v={ver}",
@@ -111,7 +115,7 @@ def main() -> None:
         resizable=True,
         maximized=True,
         min_size=(1024, 680),
-        background_color="#0B0C0E",
+        background_color=win_bg,
         easy_drag=False,
         js_api=api,
     )

@@ -1,4 +1,5 @@
 import subprocess
+import sys
 import uuid
 from pathlib import Path
 from typing import Any, List, Optional, Tuple
@@ -76,7 +77,7 @@ def _mix_bgm_only(merged_path: Path, bgm_path: Path, bgm_volume: float, out_path
         FFMPEG_PATH, "-y",
         "-i", str(merged_path),
         "-stream_loop", "-1", "-i", str(bgm_path),
-        "-filter_complex", f"[1:a]volume={vol:.2f}[bgm];[0:a][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+        "-filter_complex", f"[1:a]volume={vol:.2f}[bgm];[0:a][bgm]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]",
         "-map", "0:v", "-map", "[aout]",
         "-c:v", "copy",
         "-c:a", "aac", "-b:a", "128k",
@@ -109,11 +110,24 @@ def extract_last_frame(video_rel_url: str) -> str:
     ]
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=45)
     if proc.returncode != 0 or not out_path.exists():
-        # 部分极短视频回退从头抽最后一帧
-        fallback = [FFMPEG_PATH, "-y", "-i", str(src), "-vf", "select=gte(n\\,0)", "-frames:v", "1", str(out_path)]
-        proc2 = subprocess.run(fallback, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=45)
-        if proc2.returncode != 0 or not out_path.exists():
-            raise RuntimeError(f"提取视频尾帧失败：{(proc.stderr or proc2.stderr)[-260:]}")
+        # 部分极短视频先按总时长定位到结尾，再回退到倒序抽第 1 帧（即真实尾帧）
+        dur = get_media_duration(src)
+        fallback_cmds = []
+        if dur > 0.2:
+            fallback_cmds.append(
+                [FFMPEG_PATH, "-y", "-ss", f"{max(0.0, dur - 0.15):.2f}", "-i", str(src), "-update", "1", "-frames:v", "1", str(out_path)]
+            )
+        fallback_cmds.append(
+            [FFMPEG_PATH, "-y", "-i", str(src), "-vf", "reverse", "-update", "1", "-frames:v", "1", str(out_path)]
+        )
+        last_err = proc.stderr or ""
+        for fb in fallback_cmds:
+            proc2 = subprocess.run(fb, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=45)
+            if proc2.returncode == 0 and out_path.exists():
+                break
+            last_err = proc2.stderr or last_err
+        else:
+            raise RuntimeError(f"提取视频尾帧失败：{last_err[-260:]}")
     return f"/media/images/{filename}"
 
 
@@ -243,7 +257,7 @@ def build_final_mp4(
                         "-i", str(audio_path),
                         "-t", f"{clip_dur:.2f}",
                         "-filter_complex",
-                        f"[0:v:0]{vf}[vout];[0:a:0]aresample=44100,aformat=channel_layouts=stereo,volume={orig_vol:.2f}[orig];[1:a:0]aresample=44100,aformat=channel_layouts=stereo,volume=1.0[dub];[orig][dub]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+                        f"[0:v:0]{vf}[vout];[0:a:0]aresample=44100,aformat=channel_layouts=stereo,volume={orig_vol:.2f}[orig];[1:a:0]aresample=44100,aformat=channel_layouts=stereo,volume=1.0[dub];[orig][dub]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]",
                         "-map", "[vout]",
                         "-map", "[aout]",
                         "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
@@ -340,6 +354,8 @@ def build_final_mp4(
         if not need_sub and not has_bgm:
             merged_path.replace(final_out_path)
             logs.append("已完成快速直出合成")
+        elif has_bgm and not need_sub and bgm_path and _mix_bgm_only(merged_path, bgm_path, bgm_volume, final_out_path):
+            logs.append(f"已无损拷贝画面并混入背景音乐（音量 {int(max(0.02, min(1.0, float(bgm_volume))) * 100)}%）")
         else:
             cmd = [FFMPEG_PATH, "-y", "-i", str(merged_path)]
             filter_complex_parts = []
@@ -347,11 +363,21 @@ def build_final_mp4(
             a_map = "0:a"
 
             if need_sub:
-                font_name = "Microsoft YaHei"
-                if CJK_FONT_PATH and "Noto" in CJK_FONT_PATH:
+                fp_low = (CJK_FONT_PATH or "").lower()
+                if "pingfang" in fp_low:
+                    font_name = "PingFang SC"
+                elif "hiragino" in fp_low:
+                    font_name = "Hiragino Sans GB"
+                elif "noto" in fp_low:
                     font_name = "Noto Sans CJK SC"
-                elif CJK_FONT_PATH and "simhei" in CJK_FONT_PATH.lower():
+                elif "wqy" in fp_low or "zenhei" in fp_low:
+                    font_name = "WenQuanYi Zen Hei"
+                elif "simhei" in fp_low:
                     font_name = "SimHei"
+                elif "msyh" in fp_low:
+                    font_name = "Microsoft YaHei"
+                else:
+                    font_name = "PingFang SC" if sys.platform == "darwin" else "Microsoft YaHei"
                 esc_srt = _escape_sub_path(srt_out_path)
                 style_str = _build_subtitle_style(
                     font_name=font_name,
@@ -363,13 +389,13 @@ def build_final_mp4(
                 )
                 filter_complex_parts.append(f"[0:v]subtitles='{esc_srt}':force_style='{style_str}'[vout]")
                 v_map = "[vout]"
-                logs.append(f"已开启字幕烧录（样式：{subtitle_style}，位置：{subtitle_position}，字号：{subtitle_font_size}）")
+                logs.append(f"已开启字幕烧录（样式：{subtitle_style}，位置：{subtitle_position}，字号：{subtitle_font_size}，字体：{font_name}）")
 
             if has_bgm:
                 cmd += ["-stream_loop", "-1", "-i", str(bgm_path)]
                 vol = max(0.02, min(1.0, float(bgm_volume)))
                 filter_complex_parts.append(f"[1:a]volume={vol:.2f}[bgm]")
-                filter_complex_parts.append("[0:a][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]")
+                filter_complex_parts.append("[0:a][bgm]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]")
                 a_map = "[aout]"
                 logs.append(f"已混入背景音乐（音量 {int(vol * 100)}%）")
 

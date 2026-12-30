@@ -274,6 +274,7 @@ def _build_canvas_payload(project_id: int, db: Session) -> Dict[str, Any]:
                     if latest_export
                     else f"汇集 {len(shots)} 个分镜，点击即可合成 MP4"
                 ),
+                "imageUrl": next((s.image_url for s in shots if s.image_url), ""),
                 "mediaUrl": latest_export.output_url if latest_export else "",
                 "status": "done" if latest_export else "idle",
             },

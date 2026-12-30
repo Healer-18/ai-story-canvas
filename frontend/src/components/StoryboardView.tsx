@@ -14,6 +14,7 @@ import {
   Upload,
 } from 'lucide-react'
 import { api } from '../api'
+import { appAlert, appConfirm } from './AppDialog'
 import type { ActiveView, Asset, ModelConfig, Shot, TtsVoice } from '../types'
 
 interface Props {
@@ -102,11 +103,11 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
       const field = target === 'shots_image' ? 'image_url' : target === 'shots_video' ? 'video_url' : 'audio_url'
       let only_missing = true
       if (shots.length > 0 && shots.every((s) => s[field])) {
-        if (!window.confirm(`全部 ${shots.length} 镜都已经有结果了。要全部重做吗？真实模型会重新扣费。`)) return
+        if (!(await appConfirm(`全部 ${shots.length} 镜都已经有结果了。要全部重做吗？真实模型会重新扣费。`, { title: '确认全部重做' }))) return
         only_missing = false
       }
       const res = await api.batchGenerate(projectId, { target, model_config_id, only_missing })
-      if (res.fail_count) window.alert(`失败 ${res.fail_count} 项，原因：\n\n${res.errors.join('\n\n')}`)
+      if (res.fail_count) await appAlert(`失败 ${res.fail_count} 项，原因：\n\n${res.errors.join('\n\n')}`, { title: '部分分镜生成失败' })
       await onRefresh()
       onToast(`${label}完成：成功 ${res.ok_count} 镜${res.fail_count ? `，失败 ${res.fail_count} 镜` : ''}`, res.fail_count > 0)
     } catch (err: any) {
@@ -324,7 +325,7 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                     </button>
                     <button
                       onClick={async () => {
-                        if (!window.confirm('确定删除这个分镜吗？')) return
+                        if (!(await appConfirm('确定删除这个分镜吗？', { danger: true }))) return
                         try {
                           await api.deleteShot(s.id)
                           await onRefresh()
@@ -500,7 +501,13 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                     <div className="flex flex-col gap-2">
                       <div className="studio-stage relative flex h-44 items-center justify-center overflow-hidden rounded-2xl border border-line">
                         {s.video_url ? (
-                          <video src={s.video_url} controls className="h-full w-full object-cover" />
+                          <video
+                            src={s.image_url ? s.video_url : `${s.video_url}#t=0.1`}
+                            poster={s.image_url || undefined}
+                            preload="metadata"
+                            controls
+                            className="h-full w-full object-cover"
+                          />
                         ) : (
                           <div className="text-center text-[11px] text-gray-500">
                             <Film className="mx-auto mb-1 h-5 w-5 opacity-50" />

@@ -1,8 +1,17 @@
 ﻿param(
   [string]$Root = (Split-Path -Parent $PSScriptRoot),
   [int]$Port = 8000,
-  [string]$Version = "3.4.3"
+  [string]$Version = ""
 )
+
+if (-not $Version) {
+  $verFile = Join-Path $Root "VERSION"
+  if (Test-Path $verFile) {
+    $Version = (Get-Content -LiteralPath $verFile -Raw -ErrorAction SilentlyContinue).Trim().TrimStart("v", "V")
+  }
+  if (-not $Version) { $Version = "3.4.4" }
+}
+$env:XINGMU_PORT = "$Port"
 
 $ErrorActionPreference = "SilentlyContinue"
 Add-Type -AssemblyName PresentationFramework | Out-Null
@@ -42,7 +51,7 @@ if (-not (Test-Health $url)) {
 
   $depsOk = $false
   if (Test-Path $py) {
-    & $py -c "import fastapi, uvicorn, sqlalchemy, pydantic, multipart, httpx, PIL, docx, edge_tts, dotenv, webview" *> $null
+    & $py -c "import fastapi, uvicorn, sqlalchemy, pydantic, multipart, httpx, PIL, docx, pypdf, edge_tts, dotenv, webview" *> $null
     if ($LASTEXITCODE -eq 0) { $depsOk = $true }
   }
 

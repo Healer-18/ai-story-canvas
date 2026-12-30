@@ -300,7 +300,7 @@ export const PromptLabView: React.FC<Props> = ({
 
       {/* 主体两栏工作区 */}
       <div className="flex-1 overflow-y-auto p-6">
-        <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 lg:grid-cols-[360px_1fr]">
+        <div className="mx-auto grid min-h-[calc(100vh-190px)] max-w-6xl grid-cols-1 gap-6 lg:grid-cols-[360px_1fr]">
           {/* ========== 左栏输入卡片 ========== */}
           {tab === 'reverse' && (
             <div className="glass-card flex flex-col gap-4 rounded-2xl p-5">

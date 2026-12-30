@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 import io
 import json
 import os
+import re
 import zipfile
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .config import APP_VERSION, BASE_DIR, CORS_ORIGINS, FFMPEG_PATH, PROJECT_ROOT, STARTER_ASSETS_DIR, STORAGE_DIR
+from .config import APP_VERSION, BASE_DIR, CORS_ORIGINS, FFMPEG_PATH, MUSETALK_ROOT, PROJECT_ROOT, STARTER_ASSETS_DIR, STORAGE_DIR
 from .db import Asset, ChatMessage, ExportJob, LibraryItem, ModelConfig, Project, SessionLocal, Shot, init_db
 from .musetalk_runner import check_musetalk_status
 from .providers import DEFAULT_STYLES
@@ -87,7 +88,7 @@ def _seed_defaults():
                     name="本地 MuseTalk v1.5（对口型）",
                     capability="video",
                     provider_type="musetalk_local",
-                    base_url=r"D:\MuseTalk",
+                    base_url=MUSETALK_ROOT,
                     model_name="musetalk-v1.5",
                     extra_json=json.dumps({"fps": 25, "batch_size": 8, "use_float16": True}, ensure_ascii=False),
                     is_default=False,
@@ -97,15 +98,14 @@ def _seed_defaults():
 
         if db.query(Project).count() == 0:
             sample_script = (
-                "【场景：绑架关押室】\n"
-                "绑匪：别动！把手机和那份箱单交出来，你以为发跨境货只需要订舱？\n"
-                "货代：大哥别激动，我这批货卡在清关查验，提单和发票都在电脑里。\n"
-                "网红：家人们谁懂啊，今天来探班跨境物流反转现场！\n"
-                "专家：其实真正决定利润的不是运费，而是合规单据和最后一公里履约。"
+                "【场景：雨夜霓虹街角】\n"
+                "陈默（独白）：雨停之前，这封信已经迟到了三年。\n"
+                "陈默（低声）：火漆还是热的，寄信人就在这条街上。\n"
+                "神秘人（画外）：今晚的雨，才刚刚开始。"
             )
             p = Project(
-                name="跨境货代版-提词器示例",
-                script_title="跨境货代版-提词器大字稿",
+                name="雨夜霓虹（示例项目）",
+                script_title="雨夜来信",
                 raw_script=sample_script,
                 aspect_ratio="9:16",
                 selected_style="现实悬疑冷调风",
@@ -116,67 +116,42 @@ def _seed_defaults():
             db.add(p)
             db.flush()
 
-            a_kidnapper = Asset(
+            a_detective = Asset(
                 project_id=p.id,
                 asset_type="character",
-                name="绑匪",
+                name="陈默",
                 badge="主角·共2个形象",
-                description="身穿深色夹克的紧张反派角色，自带反差喜剧张力。",
-                prompt="人物角色定妆照，中年男子绑匪，深色连帽夹克，冷峻眼神，面部轮廓分明，半身正面",
-                variants_json=json.dumps(["常服造型", "惊慌反转造型"], ensure_ascii=False),
-            )
-            a_forwarder = Asset(
-                project_id=p.id,
-                asset_type="character",
-                name="货代",
-                badge="共1个形象",
-                description="冷静机智的跨境货代顾问，手里总拿着报关单据。",
-                prompt="人物角色定妆照，年轻男货代，干练衬衫西装，神态沉着专业，半身正面",
-                variants_json=json.dumps(["职业装"], ensure_ascii=False),
-            )
-            a_influencer = Asset(
-                project_id=p.id,
-                asset_type="character",
-                name="网红",
-                badge="共1个形象",
-                description="举着手机现场解说的短视频博主。",
-                prompt="人物角色定妆照，年轻女网红博主，时尚休闲穿搭，表情生动，手持直播手机支架",
-                variants_json=json.dumps(["直播造型"], ensure_ascii=False),
-            )
-            a_expert = Asset(
-                project_id=p.id,
-                asset_type="character",
-                name="专家",
-                badge="共1个形象",
-                description="戴眼镜的行业专家，负责点题反转。",
-                prompt="人物角色定妆照，行业专家，金丝眼镜，深灰西装，睿智自信表情",
-                variants_json=json.dumps(["讲解造型"], ensure_ascii=False),
+                description="三十岁左右私家侦探，身穿深色湿透长风衣，眼神冷静克制。",
+                prompt="人物角色定妆照，三十岁中国男性私家侦探，深色湿透长风衣，短发微湿，神情冷静锐利，半身正面，电影悬疑冷光",
+                variants_json=json.dumps(["风衣雨夜造型", "室内调查造型"], ensure_ascii=False),
             )
             a_scene = Asset(
                 project_id=p.id,
                 asset_type="scene",
-                name="绑架关押室",
+                name="雨夜霓虹街角",
                 badge="共1个形象",
-                description="冷色调工业仓库改造的密闭空间，顶部单盏悬吊冷灯。",
-                prompt="电影级空镜，密闭旧工业关押室，斑驳水泥墙，单盏冷光吊灯投下强烈阴影，无人",
+                description="深夜潮湿柏油路面，青蓝与琥珀霓虹倒映在水洼里，路灯朦胧。",
+                prompt="电影级空镜，深夜雨雾中的中国都市霓虹街角，潮湿柏油路面反射青蓝与琥珀霓虹灯光，水雾弥漫，冷调悬疑电影氛围，无人",
                 variants_json=json.dumps(["主视角"], ensure_ascii=False),
             )
-            a_props = [
-                Asset(project_id=p.id, asset_type="prop", name="箱单", badge="共1个形象", description="折叠皱褶的跨境货物箱单", prompt="纸质跨境物流箱单特写，高清印章文字"),
-                Asset(project_id=p.id, asset_type="prop", name="手机", badge="共1个形象", description="用于直播与联系货主的智能手机", prompt="智能手机特写，屏幕微亮，冷色调反光"),
-                Asset(project_id=p.id, asset_type="prop", name="提单", badge="共1个形象", description="关键清关提单文件", prompt="国际海运提单文件特写，写实质感"),
-                Asset(project_id=p.id, asset_type="prop", name="电脑", badge="共1个形象", description="查看查验状态的笔记本电脑", prompt="深色笔记本电脑特写，屏幕显示物流跟踪图表"),
-            ]
+            a_dossier = Asset(
+                project_id=p.id,
+                asset_type="prop",
+                name="火漆旧信封",
+                badge="共1个形象",
+                description="封口盖着暗红色火漆印章的旧牛皮纸信封，边角被雨水打湿。",
+                prompt="微距特写，被雨水浸湿边角的旧牛皮纸信封，暗红色火漆印章清晰立体，冷色调街灯反光，写实电影质感",
+            )
             a_script = Asset(
                 project_id=p.id,
                 asset_type="script",
-                name="跨境货代版-提词器大字稿",
+                name="雨夜来信",
                 badge="原文",
                 description=f"共 {len(sample_script)} 字",
                 prompt=sample_script,
                 status="done",
             )
-            db.add_all([a_kidnapper, a_forwarder, a_influencer, a_expert, a_scene, a_script, *a_props])
+            db.add_all([a_detective, a_scene, a_dossier, a_script])
             db.flush()
 
             db.add_all(
@@ -185,45 +160,34 @@ def _seed_defaults():
                         project_id=p.id,
                         order_index=1,
                         title="分镜 01",
-                        shot_type="远景建立",
-                        duration_sec=4.5,
-                        dialogue="别动！把手机和那份箱单交出来，你以为发跨境货只需要订舱？",
-                        visual_prompt="冷色调密闭工业关押室，顶部吊灯打下冷光，绑匪对货代挥手质问，电影悬疑构图",
+                        shot_type="全景建立",
+                        duration_sec=4.0,
+                        dialogue="雨停之前，这封信已经迟到了三年",
+                        visual_prompt="电影感竖屏构图，9:16，深夜雨雾都市霓虹街角，男侦探陈默撑黑伞独自站在路灯下，冷调悬疑氛围，浅景深",
                         camera_motion="缓慢推近",
-                        linked_asset_ids_json=json.dumps([a_kidnapper.id, a_forwarder.id, a_scene.id, a_props[0].id, a_props[1].id]),
+                        linked_asset_ids_json=json.dumps([a_detective.id, a_scene.id, a_dossier.id]),
                     ),
                     Shot(
                         project_id=p.id,
                         order_index=2,
                         title="分镜 02",
-                        shot_type="中景对话",
-                        duration_sec=4.0,
-                        dialogue="大哥别激动，我这批货卡在清关查验，提单和发票都在电脑里。",
-                        visual_prompt="货代冷静举手示意并指向身旁打开的笔记本电脑，冷暖光影反差",
-                        camera_motion="轻微横移",
-                        linked_asset_ids_json=json.dumps([a_forwarder.id, a_scene.id, a_props[2].id, a_props[3].id]),
+                        shot_type="特写聚焦",
+                        duration_sec=3.5,
+                        dialogue="火漆还是热的，寄信人就在这条街上",
+                        visual_prompt="深夜街角霓虹冷光下，戴黑色皮手套的双手拆开旧牛皮纸信封，暗红火漆印章醒目，雨滴滑落纸面",
+                        camera_motion="缓慢推近",
+                        linked_asset_ids_json=json.dumps([a_detective.id, a_scene.id, a_dossier.id]),
                     ),
                     Shot(
                         project_id=p.id,
                         order_index=3,
                         title="分镜 03",
-                        shot_type="近景特写",
+                        shot_type="近景悬念",
                         duration_sec=3.5,
-                        dialogue="家人们谁懂啊，今天来探班跨境物流反转现场！",
-                        visual_prompt="女网红举着手机镜头凑近现场惊叹反差，背景虚化",
-                        camera_motion="手持微晃",
-                        linked_asset_ids_json=json.dumps([a_influencer.id, a_scene.id, a_props[1].id]),
-                    ),
-                    Shot(
-                        project_id=p.id,
-                        order_index=4,
-                        title="分镜 04",
-                        shot_type="特写强调",
-                        duration_sec=4.5,
-                        dialogue="其实真正决定利润的不是运费，而是合规单据和最后一公里履约。",
-                        visual_prompt="戴眼镜专家冷静面对镜头点题，电影级侧逆光轮廓",
-                        camera_motion="缓慢推近",
-                        linked_asset_ids_json=json.dumps([a_expert.id, a_scene.id]),
+                        dialogue="今晚的雨，才刚刚开始",
+                        visual_prompt="男侦探猛然回头望向霓虹街角深处，远处红色车尾灯在雨雾中虚化，冷暖光影强烈对撞，电影悬疑定格",
+                        camera_motion="轻微横移",
+                        linked_asset_ids_json=json.dumps([a_detective.id, a_scene.id]),
                     ),
                 ]
             )
@@ -233,7 +197,7 @@ def _seed_defaults():
                     ChatMessage(
                         project_id=p.id,
                         role="assistant",
-                        content="已为你预置一个示例项目《跨境货代版-提词器示例》。你可以直接点击「批量生成资产」→ 切换到「画布」查看自动连线 → 进入「剪辑成片」一键导出 MP4！也可以随时上传自己的提词器文案。",
+                        content="已为你预置示例项目《雨夜霓虹（示例项目）》。你可以直接点击「一键批量生成」→ 在「画布」自由编排与四宫格选镜 → 进入「剪辑成片」一键导出 MP4！也可以随时粘贴自己的剧本。",
                         message_type="style_picker",
                         meta_json=json.dumps({"style_options": DEFAULT_STYLES}, ensure_ascii=False),
                     ),
@@ -286,7 +250,11 @@ app.add_middleware(
 
 
 class NoDuplicateJobs:
-    """同一项正在生成时拒绝再次提交，避免重复扣费。"""
+    """仅对同一具体资产/分镜/导出任务防重复提交，放行自由生成台与画布并发创作。"""
+
+    _ENTITY_SLOW_PATTERN = re.compile(
+        r"^/api/(assets/\d+/generate(?:-[\w-]+)?|shots/\d+/(?:generate(?:-[\w-]+)?|lipsync)|projects/\d+/(?:export|batch-generate))$"
+    )
 
     def __init__(self, asgi_app):
         self.app = asgi_app
@@ -297,7 +265,7 @@ class NoDuplicateJobs:
         slow = (
             scope["type"] == "http"
             and scope["method"] == "POST"
-            and any(k in path for k in ("generate", "lipsync", "export"))
+            and bool(self._ENTITY_SLOW_PATTERN.match(path))
         )
         if not slow:
             return await self.app(scope, receive, send)

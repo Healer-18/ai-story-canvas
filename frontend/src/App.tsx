@@ -27,6 +27,7 @@ import {
   X,
 } from 'lucide-react'
 import { api } from './api'
+import { AppDialogHost, appConfirm, appPrompt } from './components/AppDialog'
 import { AssetsView } from './components/AssetsView'
 import { BusyBar } from './components/BusyBar'
 import { CanvasView } from './components/CanvasView'
@@ -294,7 +295,7 @@ export function App() {
   }, [])
 
   const handleNewProject = async () => {
-    const name = window.prompt('请输入新短剧项目名称：', `新短剧项目 ${projects.length + 1}`)
+    const name = await appPrompt('请输入新短剧项目名称：', `新短剧项目 ${projects.length + 1}`, { title: '新建项目' })
     if (!name?.trim()) return
     try {
       const p = await api.createProject({ name: name.trim(), aspect_ratio: '9:16' })
@@ -311,7 +312,7 @@ export function App() {
 
   const handleRenameProject = async () => {
     if (!project) return
-    const name = window.prompt('输入新的项目名称：', project.name)?.trim()
+    const name = (await appPrompt('输入新的项目名称：', project.name, { title: '重命名项目' }))?.trim()
     if (!name || name === project.name) return
     try {
       await api.updateProject(project.id, { name })
@@ -327,7 +328,7 @@ export function App() {
     const targetObj = projects.find((x) => x.id === pid)
     if (!pid || !targetObj) return
     if (projects.length <= 1) return showToast('至少需要保留一个项目，请先新建一个再删除', true)
-    if (!window.confirm(`确定删除项目「${targetObj.name}」吗？里面的资产、分镜和成片文件都会一并清理且无法恢复。`)) return
+    if (!(await appConfirm(`确定删除项目「${targetObj.name}」吗？里面的资产、分镜和成片文件都会一并清理且无法恢复。`, { danger: true }))) return
     try {
       await api.deleteProject(pid)
       const list = await api.listProjects()
@@ -354,18 +355,23 @@ export function App() {
   const assetCount = detail?.assets.filter((a) => a.asset_type !== 'script').length ?? 0
   const shotCount = detail?.shots.length ?? 0
 
-  const navItems: { id: ActiveView; label: string; count?: number | null; icon: React.ComponentType<{ className?: string }> }[] = [
+  const coreNavItems: { id: ActiveView; label: string; count?: number | null; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'home', label: '首页', icon: Home },
-    { id: 'remake', label: '复刻', icon: Repeat2 },
-    { id: 'prompt_lab', label: '提示词', icon: ScanText },
     { id: 'canvas', label: '画布', icon: GitBranch },
     { id: 'assets', label: '资产', count: assetCount, icon: LayoutGrid },
-    { id: 'library', label: '素材', count: libraryItems.length || null, icon: Bookmark },
     { id: 'storyboard', label: '分镜', count: shotCount, icon: FolderOpen },
-    { id: 'studio', label: '生成', icon: Wand2 },
     { id: 'editor', label: '剪辑', icon: Clapperboard },
+  ]
+
+  const toolNavItems: { id: ActiveView; label: string; count?: number | null; icon: React.ComponentType<{ className?: string }> }[] = [
+    { id: 'remake', label: '复刻', icon: Repeat2 },
+    { id: 'prompt_lab', label: '提示词', icon: ScanText },
+    { id: 'library', label: '素材', count: libraryItems.length || null, icon: Bookmark },
+    { id: 'studio', label: '生成', icon: Wand2 },
     { id: 'extensions', label: '扩展', icon: Code2 },
   ]
+
+  const navItems = [...coreNavItems, ...toolNavItems]
 
   const cmdItems = [
     ...navItems.map((n) => ({ label: `前往 · ${VIEW_LABELS[n.id]}`, action: () => handleOpenView(n.id) })),
@@ -393,7 +399,34 @@ export function App() {
           </button>
 
           <nav className="flex flex-col items-center gap-0.5">
-            {navItems.map((item) => {
+            {coreNavItems.map((item) => {
+              const Icon = item.icon
+              const active = view === item.id
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => handleOpenView(item.id)}
+                  title={VIEW_LABELS[item.id]}
+                  className={`relative flex w-13 min-w-[52px] flex-col items-center gap-0.5 rounded-xl py-1.5 transition ${
+                    active ? 'theme-pill-active' : 'theme-pill-idle hover:bg-white/[0.06]'
+                  }`}
+                >
+                  {item.count != null && item.count > 0 && (
+                    <span
+                      className={`absolute right-0.5 top-0.5 rounded-full px-1 text-[9px] font-semibold leading-[14px] tabular-nums ${
+                        active ? 'bg-black/20 text-current' : 'bg-white/15 text-gray-300'
+                      }`}
+                    >
+                      {item.count}
+                    </span>
+                  )}
+                  <Icon className="h-[17px] w-[17px]" />
+                  <span className="text-[10px] tracking-wide">{item.label}</span>
+                </button>
+              )
+            })}
+            <div className="my-1.5 h-px w-8 bg-white/10" aria-hidden="true" />
+            {toolNavItems.map((item) => {
               const Icon = item.icon
               const active = view === item.id
               return (
@@ -803,6 +836,7 @@ export function App() {
       )}
 
       <BusyBar />
+      <AppDialogHost />
       <ModelManagerModal open={modelsOpen} onClose={() => setModelsOpen(false)} models={models} presets={presets} onRefresh={loadModels} />
       <UpdateModal
         open={updateOpen}

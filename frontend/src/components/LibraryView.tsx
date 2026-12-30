@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { api } from '../api'
+import { appConfirm } from './AppDialog'
 import type { LibraryItem, TtsVoice } from '../types'
 
 interface Props {
@@ -541,7 +542,7 @@ export const LibraryView: React.FC<Props> = ({
                 <div className="flex items-center gap-2 pt-2">
                   <button
                     onClick={async () => {
-                      if (!window.confirm(`确定从公共素材库移除「${editing.name}」吗？`)) return
+                      if (!(await appConfirm(`确定从公共素材库移除「${editing.name}」吗？`, { danger: true }))) return
                       try {
                         await api.deleteLibraryItem(editing.id)
                         setEditing(null)

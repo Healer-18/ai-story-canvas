@@ -81,6 +81,8 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
     0,
   )
   const ticks = Array.from({ length: Math.max(4, Math.ceil(totalDur / 4) + 1) }, (_, i) => i * 4)
+  const monitorPoster = (selectedShots.find((s) => s.image_url) || shots.find((s) => s.image_url))?.image_url || undefined
+  const shotTrackWidth = (s: Shot) => `${Math.max(124, Math.round((s.audio_duration_sec || s.duration_sec || 4) * 28))}px`
 
   const handleExport = async () => {
     if (selectedShots.length === 0) {
@@ -118,12 +120,12 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
   return (
     <div className="flex h-full flex-col overflow-hidden">
       {/* 顶部控制条 */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-7 py-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-3.5">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight text-white">
+          <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight text-white">
             <Clapperboard className="h-5 w-5 text-sky-400" /> 专业非编剪辑台
           </h1>
-          <p className="mt-1 text-xs text-gray-500">
+          <p className="mt-0.5 text-xs text-gray-500">
             暗房成片监视器 + 多轨时间轴，自动保留视频原声或对齐配音，一键烧录字幕与 BGM 导出 MP4
           </p>
         </div>
@@ -142,19 +144,25 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
       </div>
 
       {/* 主区域：上（监视器 + 控制台左右并排）下（横跨整宽的多轨时间轴） */}
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_310px]">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 py-4">
+        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[minmax(0,1fr)_320px]">
           {/* 左上：暗房级监视器 */}
-          <div className="glass-card studio-stage relative flex min-h-[290px] flex-col items-center justify-center overflow-hidden rounded-3xl p-4">
-            <div className="absolute left-4 top-3.5 flex items-center gap-2 text-[11px] text-gray-400">
+          <div className="glass-card studio-stage relative flex min-h-[240px] flex-col items-center justify-center overflow-hidden rounded-3xl p-3.5">
+            <div className="absolute left-4 top-3 flex items-center gap-2 text-[11px] text-gray-400">
               <span className="h-2 w-2 rounded-full bg-teal-400" />
               <span className="font-mono uppercase tracking-wider">Program Monitor</span>
               <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-gray-300 tabular-nums">{resolution}</span>
             </div>
 
             {activeExport?.output_url ? (
-              <div className="mt-5 flex w-full flex-col items-center gap-3">
-                <video src={activeExport.output_url} controls className="max-h-[300px] rounded-2xl border border-white/10 bg-black shadow-2xl" />
+              <div className="mt-5 flex w-full flex-col items-center gap-2.5">
+                <video
+                  src={monitorPoster ? activeExport.output_url : `${activeExport.output_url}#t=0.1`}
+                  poster={monitorPoster}
+                  preload="metadata"
+                  controls
+                  className="max-h-[235px] rounded-2xl border border-white/10 bg-black shadow-2xl"
+                />
                 <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
                   <a href={activeExport.output_url} download className="btn-aurora inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 font-semibold">
                     <Download className="h-3.5 w-3.5" /> 下载 MP4
@@ -274,7 +282,7 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
                         </button>
                       ))}
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="space-y-1.5">
                       <div className="grid grid-cols-3 gap-1 rounded-lg border border-line bg-[#06080f] p-0.5 text-[10px]">
                         {(
                           [
@@ -287,7 +295,7 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
                             key={pos}
                             type="button"
                             onClick={() => setSubtitlePosition(pos)}
-                            className={`rounded-md px-1.5 py-0.5 transition ${
+                            className={`shrink-0 whitespace-nowrap rounded-md px-2 py-1 transition ${
                               subtitlePosition === pos ? 'bg-white font-semibold text-black' : 'text-gray-400 hover:text-white'
                             }`}
                           >
@@ -295,21 +303,24 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
                           </button>
                         ))}
                       </div>
-                      <input
-                        type="range"
-                        min={14}
-                        max={36}
-                        step={1}
-                        value={subtitleFontSize}
-                        onChange={(e) => setSubtitleFontSize(Number(e.target.value))}
-                        className="flex-1 accent-emerald-400"
-                        title="字幕字号"
-                      />
-                      <span className="w-8 text-right font-mono text-[10px] text-gray-300 tabular-nums">{subtitleFontSize}px</span>
+                      <div className="flex items-center gap-2">
+                        <span className="shrink-0 text-[10px] text-gray-400">字号</span>
+                        <input
+                          type="range"
+                          min={14}
+                          max={36}
+                          step={1}
+                          value={subtitleFontSize}
+                          onChange={(e) => setSubtitleFontSize(Number(e.target.value))}
+                          className="flex-1 accent-emerald-400"
+                          title="字幕字号"
+                        />
+                        <span className="w-8 shrink-0 text-right font-mono text-[10px] text-gray-300 tabular-nums">{subtitleFontSize}px</span>
+                      </div>
                     </div>
                     {/* 字幕实时风格预览条 */}
                     <div
-                      className={`flex h-14 items-center justify-center rounded-lg border border-white/10 bg-gradient-to-b from-[#131926] to-[#080b12] px-2 ${
+                      className={`flex h-12 items-center justify-center rounded-lg border border-white/10 bg-gradient-to-b from-[#131926] to-[#080b12] px-2 ${
                         subtitlePosition === 'top' ? 'items-start pt-1.5' : subtitlePosition === 'bottom' ? 'items-end pb-1.5' : 'items-center'
                       }`}
                     >
@@ -325,7 +336,7 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
                                 : 'font-semibold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]'
                         }`}
                       >
-                        {(shots[0]?.dialogue || '别动！你以为发跨境货只需要订舱？').slice(0, 18)}
+                        {(shots[0]?.dialogue || '雨停之前，这封信已经迟到了三年').slice(0, 18)}
                       </span>
                     </div>
                   </div>
@@ -399,7 +410,7 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
         </div>
 
         {/* 底部横跨整宽：专业非编多轨时间轴（带时间刻度尺） */}
-        <div className="glass-card rounded-3xl p-5">
+        <div className="glass-card rounded-3xl p-4">
           <div className="mb-3 flex items-center justify-between text-xs">
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="font-semibold text-white">多轨时间轴</span>
@@ -433,11 +444,11 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
                       key={s.id}
                       type="button"
                       onClick={() => toggleShotPick(s.id)}
-                      style={{ minWidth: `${Math.max(118, (s.audio_duration_sec || s.duration_sec || 4) * 28)}px` }}
-                      className={`flex h-12 items-center gap-2 overflow-hidden rounded-xl border px-2 text-left transition ${
+                      style={{ minWidth: shotTrackWidth(s) }}
+                      className={`flex h-12 flex-1 items-center gap-2 overflow-hidden rounded-xl border px-2 text-left transition ${
                         picked
                           ? 'border-sky-400/60 bg-gradient-to-r from-sky-500/20 to-blue-600/10'
-                          : 'border-line bg-white/[0.02] opacity-45'
+                          : 'border-line bg-white/[0.02] opacity-40'
                       }`}
                       title="点击勾选/取消是否参与本次导出合成"
                     >
@@ -457,21 +468,24 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
             <div className="flex items-center gap-2.5">
               <span className="w-16 shrink-0 font-mono text-[11px] font-semibold text-amber-400">A1 音频</span>
               <div className="flex flex-1 gap-1.5">
-                {shots.map((s) => (
-                  <div
-                    key={s.id}
-                    style={{ minWidth: `${Math.max(110, (s.audio_duration_sec || s.duration_sec || 4) * 28)}px` }}
-                    className={`flex h-8 items-center rounded-xl border px-2.5 text-[10px] ${
-                      s.audio_url
-                        ? 'border-amber-400/35 bg-amber-500/15 text-amber-100'
-                        : s.video_url
-                          ? 'border-violet-400/30 bg-violet-500/10 text-violet-200'
-                          : 'border-line bg-[#090c14] text-gray-500'
-                    }`}
-                  >
-                    {s.audio_url ? `配音 ${(s.audio_duration_sec || s.duration_sec).toFixed(1)}s` : s.video_url ? '保留原声' : '静音占位'}
-                  </div>
-                ))}
+                {shots.map((s) => {
+                  const picked = selectedShotIds.includes(s.id)
+                  return (
+                    <div
+                      key={s.id}
+                      style={{ minWidth: shotTrackWidth(s) }}
+                      className={`flex h-8 flex-1 items-center rounded-xl border px-2.5 text-[10px] transition ${
+                        s.audio_url
+                          ? 'border-amber-400/35 bg-amber-500/15 text-amber-100'
+                          : s.video_url
+                            ? 'border-violet-400/30 bg-violet-500/10 text-violet-200'
+                            : 'border-line bg-[#090c14] text-gray-500'
+                      } ${picked ? '' : 'opacity-40'}`}
+                    >
+                      {s.audio_url ? `配音 ${(s.audio_duration_sec || s.duration_sec).toFixed(1)}s` : s.video_url ? '保留原声' : '静音占位'}
+                    </div>
+                  )
+                })}
               </div>
             </div>
 
@@ -479,15 +493,20 @@ export const EditorView: React.FC<Props> = ({ project, shots, exportsList, onRef
             <div className="flex items-center gap-2.5">
               <span className="w-16 shrink-0 font-mono text-[11px] font-semibold text-emerald-400">T1 字幕</span>
               <div className="flex flex-1 gap-1.5">
-                {shots.map((s) => (
-                  <div
-                    key={s.id}
-                    style={{ minWidth: `${Math.max(110, (s.audio_duration_sec || s.duration_sec || 4) * 28)}px` }}
-                    className="flex h-8 items-center truncate rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-2.5 text-[10px] text-emerald-100"
-                  >
-                    <span className="truncate">{s.dialogue || '（无台词）'}</span>
-                  </div>
-                ))}
+                {shots.map((s) => {
+                  const picked = selectedShotIds.includes(s.id)
+                  return (
+                    <div
+                      key={s.id}
+                      style={{ minWidth: shotTrackWidth(s) }}
+                      className={`flex h-8 flex-1 items-center truncate rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-2.5 text-[10px] text-emerald-100 transition ${
+                        picked ? '' : 'opacity-40'
+                      }`}
+                    >
+                      <span className="truncate">{s.dialogue || '（无台词）'}</span>
+                    </div>
+                  )
+                })}
               </div>
             </div>
 

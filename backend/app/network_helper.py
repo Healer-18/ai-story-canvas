@@ -10,7 +10,8 @@ import httpx
 from .config import APP_VERSION
 from .musetalk_runner import check_musetalk_status
 
-COMMON_PROXY_PORTS = [7890, 7897, 10808, 10809, 7891, 8080, 1080]
+# 仅探测常见代理端口，避免误伤 8080 等常规本机服务及纯 SOCKS 端口 1080
+COMMON_PROXY_PORTS = [7890, 7897, 10809, 10808, 7891]
 
 
 def _port_open(host: str, port: int, timeout: float = 0.12) -> bool:
@@ -21,8 +22,33 @@ def _port_open(host: str, port: int, timeout: float = 0.12) -> bool:
         return False
 
 
+def _is_http_proxy(host: str, port: int, timeout: float = 0.35) -> bool:
+    """发送极轻量 HTTP 代理探测请求，避免把普通本机 Web 服务误判为代理。"""
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            sock.sendall(b"CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n")
+            head = sock.recv(64)
+            return head.startswith(b"HTTP/1.")
+    except OSError:
+        return False
+
+
+def _ensure_no_proxy() -> None:
+    """确保本机回环地址不走代理，避免影响本地 Ollama 与内网服务。"""
+    defaults = ("127.0.0.1", "localhost", "::1")
+    raw = os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or ""
+    items = [x.strip() for x in raw.split(",") if x.strip()]
+    for host in defaults:
+        if host not in items:
+            items.append(host)
+    merged = ",".join(items)
+    os.environ["NO_PROXY"] = merged
+    os.environ["no_proxy"] = merged
+
+
 def detect_and_apply_proxy(force_probe: bool = False) -> Dict[str, Any]:
-    """自动检测本机常用代理端口，找到后写入 HTTP_PROXY / HTTPS_PROXY 环境变量。"""
+    """自动检测本机常用代理端口，找到后写入 HTTP_PROXY / HTTPS_PROXY 与 NO_PROXY 环境变量。"""
     existing = (
         os.environ.get("HTTPS_PROXY")
         or os.environ.get("https_proxy")
@@ -31,6 +57,7 @@ def detect_and_apply_proxy(force_probe: bool = False) -> Dict[str, Any]:
         or ""
     ).strip()
     if existing and not force_probe:
+        _ensure_no_proxy()
         return {
             "detected": True,
             "proxy_url": existing,
@@ -39,10 +66,11 @@ def detect_and_apply_proxy(force_probe: bool = False) -> Dict[str, Any]:
         }
 
     for port in COMMON_PROXY_PORTS:
-        if _port_open("127.0.0.1", port):
+        if _port_open("127.0.0.1", port) and _is_http_proxy("127.0.0.1", port):
             proxy_url = f"http://127.0.0.1:{port}"
             os.environ["HTTP_PROXY"] = proxy_url
             os.environ["HTTPS_PROXY"] = proxy_url
+            _ensure_no_proxy()
             return {
                 "detected": True,
                 "proxy_url": proxy_url,

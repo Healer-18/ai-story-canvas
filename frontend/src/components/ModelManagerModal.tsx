@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Check, ChevronDown, ChevronUp, Copy, Cpu, Loader2, Plus, RefreshCw, Search, Sparkles, Trash2, Wifi, X } from 'lucide-react'
 import { api } from '../api'
+import { appConfirm } from './AppDialog'
 import type { ModelCapability, ModelConfig, ModelPreset } from '../types'
 
 interface Props {
@@ -181,7 +182,11 @@ export const ModelManagerModal: React.FC<Props> = ({ open, onClose, models, pres
     setDiscovered([])
     lastAutoKeyRef.current = ''
     setIsDefault(true)
-    setMsg(`已填入「${p.label}」，粘贴密钥后会自动拉取可用模型并可一键保存。`)
+    if (/[\u4e00-\u9fff]/.test(p.base_url || '')) {
+      setMsg(`已填入「${p.label}」模板：请先把接口地址里的中文占位符（例如「你的业务空间ID」）替换成真实地址，再贴密钥拉取模型。`)
+    } else {
+      setMsg(`已填入「${p.label}」，粘贴密钥后会自动拉取可用模型并可一键保存。`)
+    }
     scrollFormTop()
   }
 
@@ -386,7 +391,7 @@ export const ModelManagerModal: React.FC<Props> = ({ open, onClose, models, pres
                       {m.provider_type !== 'demo' && (
                         <button
                           onClick={async () => {
-                            if (!window.confirm(`确定删除模型「${m.name}」吗？`)) return
+                            if (!(await appConfirm(`确定删除模型「${m.name}」吗？`, { danger: true }))) return
                             try {
                               await api.deleteModel(m.id)
                               await onRefresh()
