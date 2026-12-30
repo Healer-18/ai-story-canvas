@@ -112,6 +112,31 @@ function normalizeTheme(raw: string | null): AppTheme {
   return 'obsidian'
 }
 
+const VALID_VIEWS: ActiveView[] = [
+  'home',
+  'remake',
+  'prompt_lab',
+  'canvas',
+  'assets',
+  'library',
+  'storyboard',
+  'studio',
+  'editor',
+  'extensions',
+  'guide',
+]
+
+function readInitialView(): ActiveView {
+  const v = new URLSearchParams(window.location.search).get('view') as ActiveView | null
+  return v && VALID_VIEWS.includes(v) ? v : 'home'
+}
+
+function readInitialTheme(): AppTheme {
+  const t = new URLSearchParams(window.location.search).get('theme')
+  if (t) return normalizeTheme(t)
+  return normalizeTheme(localStorage.getItem('xingmu_theme'))
+}
+
 export function App() {
   const [projects, setProjects] = useState<Project[]>([])
   const [activeProjectId, setActiveProjectId] = useState<number | null>(null)
@@ -119,7 +144,7 @@ export function App() {
   const [models, setModels] = useState<ModelConfig[]>([])
   const [presets, setPresets] = useState<ModelPreset[]>([])
   const [libraryItems, setLibraryItems] = useState<LibraryItem[]>([])
-  const [view, setView] = useState<ActiveView>('home')
+  const [view, setView] = useState<ActiveView>(readInitialView)
   const [canvasIntent, setCanvasIntent] = useState<CanvasLaunchIntent>(null)
   const [studioPrefillPrompt, setStudioPrefillPrompt] = useState('')
   const [agentPrefill, setAgentPrefill] = useState('')
@@ -133,7 +158,7 @@ export function App() {
   const [toast, setToast] = useState<{ text: string; isErr?: boolean } | null>(null)
   const [rightOpen, setRightOpen] = useState(false)
   const [inDesktopShell, setInDesktopShell] = useState(() => Boolean((window as any).pywebview?.api))
-  const [theme, setTheme] = useState<AppTheme>(() => normalizeTheme(localStorage.getItem('xingmu_theme')))
+  const [theme, setTheme] = useState<AppTheme>(readInitialTheme)
   const toastTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
