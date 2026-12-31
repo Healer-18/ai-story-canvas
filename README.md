@@ -4,15 +4,15 @@
 
 # 星幕工坊（XingMu Studio）
 
-**把故事，拍成电影 —— 本地优先 · 开源免费的 AI 短剧创作与双模节点画布工作台**
+**一句创意 → 全自动建流 → 生成 → 抽帧质检 → 导出 MP4 —— 本地优先 · 开源免费的 AI 短剧创作与双模节点画布工作台**
 
-[![Release](https://img.shields.io/badge/版本-v3.4.5-2563eb?style=flat-square)](https://github.com/Healer-18/ai-story-canvas/releases/latest)
+[![Release](https://img.shields.io/badge/版本-v3.5.0-2563eb?style=flat-square)](https://github.com/Healer-18/ai-story-canvas/releases/latest)
 [![Platform](https://img.shields.io/badge/平台-Windows%20%7C%20macOS-0f172a?style=flat-square)](#快速开始30-秒上手)
 [![License](https://img.shields.io/badge/协议-MIT-10b981?style=flat-square)](./LICENSE)
 [![Stack](https://img.shields.io/badge/技术栈-FastAPI%20%2B%20React%20%2B%20FFmpeg-6366f1?style=flat-square)](#为什么选择星幕工坊)
 [![MCP & CLI](https://img.shields.io/badge/扩展-MCP%20%2B%20CLI-0ea5e9?style=flat-square)](#命令行与-mcp-扩展)
 
-**[⬇️ 下载最新免配置包（v3.4.5）](https://github.com/Healer-18/ai-story-canvas/releases/latest)** · **[📖 中文使用说明书](./使用说明书.md)** · **[✨ 核心界面实拍](#界面实拍预览)** · **[🚀 快速开始](#快速开始30-秒上手)**
+**[⬇️ 下载最新免配置包（v3.5.0）](https://github.com/Healer-18/ai-story-canvas/releases/latest)** · **[📖 中文使用说明书](./使用说明书.md)** · **[✨ 核心界面实拍](#界面实拍预览)** · **[🚀 快速开始](#快速开始30-秒上手)**
 
 </div>
 
@@ -34,7 +34,7 @@
 
 ## 界面实拍预览
 
-内置 **5 套高定极简配色**（右上角一键实时切换，深浅全界面同步），以下均为 **`v3.4.3`** 实机渲染截图：
+内置 **5 套高定极简配色**（右上角一键实时切换，深浅全界面同步），以下均为 **`v3.5.0`** 实机界面截图（新版本将持续同步更新）：
 
 <table>
   <tr>
@@ -86,6 +86,10 @@
 
 | 能力模块 | 真正解决什么问题 |
 | --- | --- |
+| **智能体操控台 + 一句话全自动** | 右侧新增「智能体操控台」：一句话自动完成 **建流 → 生成 → 导出 → 逐镜抽帧验收**，21 项 MCP 工具 + 全量 CLI 命令同步就绪，支持单节点增删改连线与单镜重跑。 |
+| **统一任务系统 + 费用护栏** | 任务进度落盘重启不丢，支持暂停/取消/断点续跑（跳过已完成项不重复扣费），批量生成前预估调用与费用，超限自动拦截等待确认；失败自动指数退避重试。 |
+| **逐镜抽帧验收 + 竖屏字幕修正** | 自动检查文件缺失、黑帧、画面静止、时长偏差、画幅、音轨、音量、字幕对齐与角标水印，输出抽帧接触表 PNG 并一键重跑不合格镜头；竖屏字幕默认安全边距与自适应字号。 |
+| **安全升级 + 版本化迁移 + CI** | 数据库密钥本机认证加密（`enc:v1:`）、局域网访问显式开关与令牌校验、更新包 SHA-256 校验与配置备份、版本化无损迁移、11 项 `pytest` 自动化测试与 GitHub Actions CI。 |
 | **简单上手的双模画布** | 「剧本流水线 ⇄ 自由节点」双模随时切换。不想学复杂连线？点底部 **「+ 写剧情」** 打一句话直接加分镜；把本地 **TXT / MD / DOCX / PDF** 剧本直接拖进画布自动变剧情节点。 |
 | **节点永久删除 + 自动留底撤回** | 选中节点按 `Delete` 或点右侧 **「删除此节点」** 同步从数据库移除；每次删节点、展开模板或整理布局前自动留底快照（最多 10 份），误删点底部 **「撤回」** 一键找回。 |
 | **四/九宫格选镜 + 尾帧连拍** | 点「四宫格」先写剧情与参考图再出图，点击任意一格免费无损切图（0 额外算力）；重绘原地更新不叠卡；支持 **「尾帧接着往下拍 1～3 段」** 与剧情前后 3 秒/反打推演。 |
@@ -104,7 +108,7 @@
 
 ### Windows
 
-1. 前往 **[Releases 发行版页面](https://github.com/Healer-18/ai-story-canvas/releases/latest)** 下载最新 **`xingmu-studio-v3.4.5-win-mac-ready.zip`** 并**完整解压缩**。
+1. 前往 **[Releases 发行版页面](https://github.com/Healer-18/ai-story-canvas/releases/latest)** 下载最新 **`xingmu-studio-v3.5.0-win-mac-ready.zip`** 并**完整解压缩**。
 2. 双击 **`启动星幕工坊.vbs`**（或 **`双击启动.bat`**）静默启动并打开原生无边框桌面窗口，全程不弹黑框。
 3. （可选）双击 **`创建桌面快捷方式.bat`** 在桌面生成专属图标；退出后台可双击 **`停止星幕工坊.vbs`**。
 
@@ -123,17 +127,22 @@
 
 ## 命令行与 MCP 扩展
 
-内置标准 MCP 服务（9 项工具）与命令行工具，侧栏 **「扩展」** 页面可一键复制 `mcp_config.json`：
+内置标准 MCP 服务（21 项工具，版本单一来源读取 `VERSION`）与命令行工具（本地请求自动绕过系统代理环境变量）：
 
 ```bash
 # Windows 使用 xingmu.cmd；macOS 使用 ./xingmu
-xingmu health           # 检查服务状态与版本
-xingmu parse ./剧本.txt  # 拆解剧本生成资产与分镜
-xingmu grid 4           # 生成四宫格选镜板
-xingmu export 1         # 一键导出成片 MP4
-xingmu update --apply   # 零数据丢失自动更新
-xingmu mcp              # 启动标准 MCP 服务
+xingmu health                         # 检查服务状态与版本
+xingmu parse ./剧本.txt --new 我的短剧  # 必须显式指定 --project 或 --new
+xingmu build "雨夜悬疑反转"            # 一句话建流并防重叠排版
+xingmu autopilot "职场逆袭短剧" --yes   # 一句话全自动建流→生成→导出→验收
+xingmu verify 1                       # 逐镜抽帧验收并生成接触表
+xingmu status 1                       # 查看进度、验收与费用汇总
+xingmu jobs --project 1               # 查看统一任务列表
+xingmu job-resume job-xxx             # 断点续跑未完成项
+xingmu mcp                            # 启动标准 MCP 服务
 ```
+
+> **安全提醒**：默认仅监听并允许本机回环地址（`127.0.0.1`）访问。如需 Docker / 局域网部署，请务必显式设置 `XINGMU_ALLOW_LAN=1`、`XINGMU_API_TOKEN=你的强令牌`，并将 `CORS_ORIGINS` 收紧为你的实际域名，切勿在公网保持全开放 `*`。
 
 ---
 

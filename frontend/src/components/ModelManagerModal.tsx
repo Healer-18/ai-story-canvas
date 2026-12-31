@@ -59,7 +59,7 @@ export const ModelManagerModal: React.FC<Props> = ({ open, onClose, models, pres
   const [activeCap, setActiveCap] = useState<ModelCapability | 'all'>('all')
   const [name, setName] = useState('')
   const [capability, setCapability] = useState<ModelCapability>('image')
-  const [providerType, setProviderType] = useState<'openai_compatible' | 'edge_tts' | 'demo' | 'musetalk_local'>('openai_compatible')
+  const [providerType, setProviderType] = useState<'openai_compatible' | 'edge_tts' | 'demo' | 'musetalk_local' | 'comfyui_local' | 'local_tts'>('openai_compatible')
   const [baseUrl, setBaseUrl] = useState('')
   const [apiKey, setApiKey] = useState('')
   const [modelName, setModelName] = useState('')
@@ -296,6 +296,32 @@ export const ModelManagerModal: React.FC<Props> = ({ open, onClose, models, pres
             >
               <Copy className="h-3 w-3 text-sky-400" /> 复制诊断信息
             </button>
+            <button
+              type="button"
+              disabled={diagBusy}
+              onClick={async () => {
+                setDiagBusy(true)
+                try {
+                  const res = await api.exportSystemLogs()
+                  const blob = new Blob([JSON.stringify(res, null, 2)], { type: 'application/json;charset=utf-8' })
+                  const url = URL.createObjectURL(blob)
+                  const a = document.createElement('a')
+                  a.href = url
+                  a.download = `xingmu-diagnostics-v${res.version}.json`
+                  a.click()
+                  URL.revokeObjectURL(url)
+                  setMsg('已导出脱敏运行日志与模型失败率统计 JSON（不含密钥）。')
+                } catch (err: unknown) {
+                  setMsg(err instanceof Error ? err.message : '导出日志失败')
+                } finally {
+                  setDiagBusy(false)
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-full border border-line bg-white/[0.04] px-3 py-1.5 text-[11px] text-gray-200 transition hover:border-lineLight hover:text-white disabled:opacity-50"
+              title="导出脱敏本地日志与失败统计"
+            >
+              导出日志
+            </button>
             <button onClick={onClose} className="rounded-xl p-2 text-gray-400 transition hover:bg-white/[0.08] hover:text-white">
               <X className="h-5 w-5" />
             </button>
@@ -487,13 +513,25 @@ export const ModelManagerModal: React.FC<Props> = ({ open, onClose, models, pres
                 </>
               )}
 
-              {providerType === 'musetalk_local' && (
+              {(providerType === 'musetalk_local' || providerType === 'comfyui_local' || providerType === 'local_tts') && (
                 <div>
-                  <label className="mb-1 block text-gray-400">本地 MuseTalk 目录路径</label>
+                  <label className="mb-1 block text-gray-400">
+                    {providerType === 'musetalk_local'
+                      ? '本地 MuseTalk 目录路径'
+                      : providerType === 'comfyui_local'
+                        ? '本地 ComfyUI 服务地址（默认 8188）'
+                        : '本地 TTS 服务地址（如 http://127.0.0.1:9880）'}
+                  </label>
                   <input
                     value={baseUrl}
                     onChange={(e) => setBaseUrl(e.target.value)}
-                    placeholder="D:\MuseTalk"
+                    placeholder={
+                      providerType === 'musetalk_local'
+                        ? 'D:\\MuseTalk'
+                        : providerType === 'comfyui_local'
+                          ? 'http://127.0.0.1:8188'
+                          : 'http://127.0.0.1:9880'
+                    }
                     className="w-full rounded-xl border border-line bg-[#0e1118] px-3 py-2 text-xs text-white outline-none focus:border-sky-400/60"
                   />
                 </div>
@@ -586,10 +624,12 @@ export const ModelManagerModal: React.FC<Props> = ({ open, onClose, models, pres
                   <label className="mb-1 block text-gray-400">协议类型</label>
                   <select
                     value={providerType}
-                    onChange={(e) => setProviderType(e.target.value as any)}
+                    onChange={(e) => setProviderType(e.target.value as 'openai_compatible' | 'edge_tts' | 'demo' | 'musetalk_local' | 'comfyui_local' | 'local_tts')}
                     className="w-full rounded-xl border border-line bg-[#0e1118] px-2.5 py-2 text-xs text-white outline-none focus:border-sky-400/60"
                   >
                     <option value="openai_compatible">通用兼容接口</option>
+                    <option value="comfyui_local">本地 ComfyUI</option>
+                    <option value="local_tts">本地 TTS 配音</option>
                     <option value="musetalk_local">本地 MuseTalk</option>
                     <option value="edge_tts">免费 Edge 配音</option>
                     <option value="demo">内置演示</option>

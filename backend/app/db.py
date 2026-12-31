@@ -51,6 +51,8 @@ class Project(Base):
     style_confirmed = Column(Boolean, default=False)
     owner_name = Column(String(100), default="本地用户")
     bgm_url = Column(String(500), default="")
+    qc_report_json = Column(Text, default="{}")
+    cost_limit_cny = Column(Float, default=20.0)
     created_at = Column(DateTime, default=now_utc)
     updated_at = Column(DateTime, default=now_utc, onupdate=now_utc)
 
@@ -118,6 +120,9 @@ class Shot(Base):
     audio_url = Column(String(500), default="")
     audio_status = Column(String(30), default="idle")
     audio_duration_sec = Column(Float, default=0.0)
+    needs_redo = Column(Boolean, default=False)
+    qc_status = Column(String(30), default="unchecked")
+    qc_summary = Column(Text, default="")
     error_message = Column(Text, default="")
     canvas_x = Column(Float, default=0.0)
     canvas_y = Column(Float, default=0.0)
@@ -247,6 +252,66 @@ class ToolRecord(Base):
     created_at = Column(DateTime, default=now_utc)
 
 
+class JobRun(Base):
+    """统一异步任务表：贯穿批量生成、导出、验收与一句话全自动流水线，重启不丢。"""
+
+    __tablename__ = "job_runs"
+
+    id = Column(String(64), primary_key=True, index=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True)
+    # batch | export | qc | autopilot | schedule
+    job_type = Column(String(40), nullable=False, index=True)
+    title = Column(String(200), default="")
+    # queued | running | paused | completed | failed | cancelled | awaiting_confirm
+    status = Column(String(30), default="queued", index=True)
+    current_step = Column(String(200), default="")
+    progress_pct = Column(Integer, default=0)
+    total_items = Column(Integer, default=0)
+    done_items = Column(Integer, default=0)
+    failed_items = Column(Integer, default=0)
+    retry_count = Column(Integer, default=0)
+    max_retries = Column(Integer, default=2)
+    estimated_calls = Column(Integer, default=0)
+    estimated_cost_cny = Column(Float, default=0.0)
+    cost_limit_cny = Column(Float, default=20.0)
+    model_name = Column(String(160), default="")
+    duration_ms = Column(Integer, default=0)
+    payload_json = Column(Text, default="{}")
+    items_json = Column(Text, default="[]")
+    result_json = Column(Text, default="{}")
+    error_message = Column(Text, default="")
+    created_at = Column(DateTime, default=now_utc)
+    updated_at = Column(DateTime, default=now_utc, onupdate=now_utc)
+
+
+class CostRecord(Base):
+    """每次模型调用的成本与耗时明细记录。"""
+
+    __tablename__ = "cost_records"
+
+    id = Column(Integer, primary_key=True, index=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True)
+    job_id = Column(String(64), default="", index=True)
+    capability = Column(String(30), default="image", index=True)
+    model_name = Column(String(160), default="")
+    provider_type = Column(String(40), default="")
+    duration_ms = Column(Integer, default=0)
+    success = Column(Boolean, default=True)
+    estimated_cost_cny = Column(Float, default=0.0)
+    error_message = Column(Text, default="")
+    created_at = Column(DateTime, default=now_utc)
+
+
+class SchemaVersion(Base):
+    """数据库版本化迁移记录。"""
+
+    __tablename__ = "schema_versions"
+
+    version = Column(String(32), primary_key=True)
+    description = Column(String(255), default="")
+    applied_at = Column(DateTime, default=now_utc)
+
+
 def _ensure_column(table_name: str, col_name: str, col_ddl: str) -> None:
     """平滑给已有旧数据库表补充新字段，零数据丢失。"""
     inspector = inspect(engine)
@@ -268,21 +333,6 @@ def get_db():
 
 def init_db():
     Base.metadata.create_all(bind=engine)
-    _ensure_column("assets", "turnaround_url", "VARCHAR(500) DEFAULT ''")
-    _ensure_column("assets", "image_history_json", "TEXT DEFAULT '[]'")
-    _ensure_column("assets", "voice_name", "VARCHAR(120) DEFAULT ''")
-    _ensure_column("shots", "speaker_asset_id", "INTEGER DEFAULT 0")
-    _ensure_column("shots", "image_history_json", "TEXT DEFAULT '[]'")
-    _ensure_column("shots", "video_history_json", "TEXT DEFAULT '[]'")
-    _ensure_column("export_jobs", "subtitle_style", "VARCHAR(40) DEFAULT 'classic_white'")
-    _ensure_column("library_items", "turnaround_url", "VARCHAR(500) DEFAULT ''")
-    _ensure_column("library_items", "voice_name", "VARCHAR(120) DEFAULT ''")
-    _ensure_column("canvas_meta", "custom_edges_json", "TEXT DEFAULT '[]'")
-    _ensure_column("canvas_meta", "groups_json", "TEXT DEFAULT '[]'")
-    _ensure_column("assets", "voice_speed", "REAL DEFAULT 1.0")
-    _ensure_column("assets", "voice_sample_url", "VARCHAR(500) DEFAULT ''")
-    _ensure_column("shots", "tail_image_url", "VARCHAR(500) DEFAULT ''")
-    _ensure_column("shots", "camera_strength", "INTEGER DEFAULT 5")
-    _ensure_column("shots", "negative_prompt", "TEXT DEFAULT ''")
-    _ensure_column("canvas_meta", "free_canvas_json", "TEXT DEFAULT '{}'")
-    _ensure_column("canvas_meta", "snapshots_json", "TEXT DEFAULT '[]'")
+    from .migrations import run_migrations
+
+    run_migrations(engine)

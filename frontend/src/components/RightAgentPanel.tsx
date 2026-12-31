@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { ArrowUp, Check, Cpu, FileUp, Loader2, Sparkles, Wand2 } from 'lucide-react'
 import { api } from '../api'
 import type { ChatMessage, ModelConfig, Project, StyleOption } from '../types'
+import { AgentConsolePanel } from './AgentConsolePanel'
 
 interface Props {
   project: Project
@@ -32,6 +33,7 @@ export const RightAgentPanel: React.FC<Props> = ({
   onToast,
 }) => {
   const [input, setInput] = useState('')
+  const [panelTab, setPanelTab] = useState<'chat' | 'console'>('chat')
   const [busy, setBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [selectedStyle, setSelectedStyle] = useState<string>(project.selected_style || '')
@@ -160,6 +162,32 @@ export const RightAgentPanel: React.FC<Props> = ({
         />
       </div>
 
+      {/* 极简双档切换：对话 / 拆剧 ⇄ 智能体操控台 */}
+      <div className="flex shrink-0 gap-1 border-b border-line px-3 py-2 text-[11px]">
+        <button
+          type="button"
+          onClick={() => setPanelTab('chat')}
+          className={`flex-1 rounded-full py-1 font-medium transition ${
+            panelTab === 'chat' ? 'theme-pill-active' : 'theme-pill-idle'
+          }`}
+        >
+          对话 / 拆剧
+        </button>
+        <button
+          type="button"
+          onClick={() => setPanelTab('console')}
+          className={`flex-1 rounded-full py-1 font-medium transition ${
+            panelTab === 'console' ? 'theme-pill-active' : 'theme-pill-idle'
+          }`}
+        >
+          智能体操控台
+        </button>
+      </div>
+
+      {panelTab === 'console' ? (
+        <AgentConsolePanel projectId={project.id} onUpdated={onUpdated} onToast={onToast} />
+      ) : (
+        <>
       {/* 对话与画风色卡流 */}
       <div ref={scrollRef} className="flex-1 space-y-3.5 overflow-y-auto px-4 py-4 text-xs">
         {messages.map((m) => {
@@ -330,6 +358,8 @@ export const RightAgentPanel: React.FC<Props> = ({
           )}
         </div>
       </div>
+        </>
+      )}
     </aside>
   )
 }

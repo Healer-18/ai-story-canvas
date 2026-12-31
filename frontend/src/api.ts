@@ -1,10 +1,13 @@
 import type {
+  AgentSummary,
   Asset,
   CanvasGroup,
   ExportJob,
   ExtensionsInfo,
   FreeCanvasBoard,
   FreeCanvasState,
+  JobEstimate,
+  JobRun,
   LibraryItem,
   ModelCapability,
   ModelConfig,
@@ -12,6 +15,7 @@ import type {
   ProductScriptResult,
   Project,
   ProjectDetail,
+  QcReport,
   RemakeAnalysisResult,
   RemakeShotItem,
   ReversePromptResult,
@@ -334,6 +338,32 @@ export const api = {
     }>('/api/system/diagnostics'),
   detectSystemProxy: () =>
     req<{ detected: boolean; proxy_url: string; source: string; message: string }>('/api/system/detect-proxy', { method: 'POST' }),
+  exportSystemLogs: () =>
+    req<{ version: string; cors_wildcard_warning: boolean; model_failure_stats: Record<string, { calls: number; failed: number; last_error: string }>; recent_log: string }>(
+      '/api/system/logs/export',
+    ),
+
+  // 智能体编排、统一任务与逐镜验收
+  getAgentSummary: (projectId: number) => req<AgentSummary>(`/api/agent/projects/${projectId}/summary`),
+  agentAutopilot: (payload: {
+    prompt: string
+    project_name?: string
+    cost_limit_cny?: number
+    confirm_over_limit?: boolean
+  }) =>
+    req<{ ok: boolean; status: string; project_id: number; job_id?: string; estimate?: JobEstimate; qc?: QcReport; message?: string }>(
+      '/api/agent/autopilot',
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  agentSchedule: (payload: { project_id: number; target?: string; only_missing?: boolean; cost_limit_cny?: number; confirm_over_limit?: boolean }) =>
+    req<JobRun>('/api/agent/schedule', { method: 'POST', body: JSON.stringify(payload) }),
+  agentVerify: (projectId: number, staticThreshold = 1.5) =>
+    req<QcReport>(`/api/agent/verify?project_id=${projectId}&static_threshold=${staticThreshold}`, { method: 'POST' }),
+  qcRetryFailed: (projectId: number) => req<JobRun>(`/api/projects/${projectId}/qc/retry-failed`, { method: 'POST' }),
+  cancelJob: (jobId: string) => req<JobRun>(`/api/jobs/${jobId}/cancel`, { method: 'POST' }),
+  pauseJob: (jobId: string) => req<JobRun>(`/api/jobs/${jobId}/pause`, { method: 'POST' }),
+  resumeJob: (jobId: string, confirmOverLimit = false) =>
+    req<JobRun>(`/api/jobs/${jobId}/resume`, { method: 'POST', body: JSON.stringify({ confirm_over_limit: confirmOverLimit }) }),
 
   // 一键成片导出
   createExport: (

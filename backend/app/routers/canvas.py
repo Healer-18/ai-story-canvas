@@ -1127,6 +1127,50 @@ def apply_workflow_template(project_id: int, template_id: int, db: Session = Dep
     }
 
 
+@router.post("/projects/{project_id}/canvas/templates/{template_id}/render-script")
+def apply_template_with_new_script(
+    project_id: int,
+    template_id: int,
+    payload: Dict[str, Any],
+    db: Session = Depends(get_db),
+):
+    """锁定固定模板版式只换新文案：按换行拆分文案自动填入模板中的分镜台词/文本节点。"""
+    new_lines = [ln.strip() for ln in str(payload.get("script_text") or "").splitlines() if ln.strip()]
+    if not new_lines:
+        raise HTTPException(status_code=400, detail="请先输入要套入模板的新文案（每行一段）")
+
+    res = apply_workflow_template(project_id, template_id, db)
+    gid = res.get("group_id")
+    meta = _get_or_create_meta(db, project_id)
+    groups = json.loads(getattr(meta, "groups_json", "[]") or "[]")
+    target_g = next((g for g in groups if g.get("id") == gid), None)
+    filled = 0
+    if target_g:
+        line_idx = 0
+        for nid in target_g.get("node_ids") or []:
+            if line_idx >= len(new_lines):
+                break
+            line_text = new_lines[line_idx]
+            if nid.startswith("shot-img-"):
+                sid = int(nid.rsplit("-", 1)[1])
+                s = db.query(Shot).filter(Shot.id == sid, Shot.project_id == project_id).first()
+                if s:
+                    s.dialogue = line_text
+                    s.visual_prompt = f"{s.visual_prompt}｜{line_text}" if s.visual_prompt else line_text
+                    line_idx += 1
+                    filled += 1
+            elif nid.startswith("asset-"):
+                aid = int(nid.split("-", 1)[1])
+                a = db.query(Asset).filter(Asset.id == aid, Asset.project_id == project_id).first()
+                if a and a.asset_type == "text":
+                    a.prompt = line_text
+                    a.description = line_text[:140]
+                    line_idx += 1
+                    filled += 1
+    db.commit()
+    return {**res, "filled_lines": filled, "input_lines": len(new_lines)}
+
+
 def _default_free_canvas_state() -> Dict[str, Any]:
     return {
         "active_board_id": "main",

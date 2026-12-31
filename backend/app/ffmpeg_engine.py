@@ -139,38 +139,38 @@ def _build_subtitle_style(
     h: int,
     w: int,
 ) -> str:
-    sz = max(14, min(36, int(font_size or (20 if h > w else 22))))
+    # 竖屏画幅默认自适应更克制的字号与安全边距，避免字幕过大压住主体
+    is_portrait = h > w
+    default_sz = 16 if is_portrait else 20
+    sz = max(12, min(32, int(font_size or default_sz)))
     pos = (subtitle_position or "bottom").lower()
     if pos == "top":
-        align, margin_v = 6, 42
+        align, margin_v = 6, 56 if is_portrait else 42
     elif pos == "middle":
-        align, margin_v = 2, 110 if h > w else 86
+        align, margin_v = 2, 160 if is_portrait else 96
     else:
-        align, margin_v = 2, 36
+        align, margin_v = 2, 96 if is_portrait else 42
+    margins = f"MarginL=48,MarginR=48,MarginV={margin_v},WrapStyle=2"
 
     st = (subtitle_style or "classic_white").lower()
     if st == "drama_yellow":
-        # 短剧高亮金黄（ASS BGR 颜色：&H0000E5FF）+ 粗黑描边
         return (
             f"FontName={font_name},FontSize={sz},Bold=1,PrimaryColour=&H0000E5FF,"
-            f"OutlineColour=&H00000000,BorderStyle=1,Outline=2.5,Shadow=1,Alignment={align},MarginV={margin_v}"
+            f"OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,Alignment={align},{margins}"
         )
     if st == "cinema_box":
-        # 电影半透明黑底字幕条
         return (
             f"FontName={font_name},FontSize={sz},PrimaryColour=&H00FFFFFF,"
-            f"BackColour=&H88000000,OutlineColour=&H88000000,BorderStyle=3,Outline=6,Shadow=0,Alignment={align},MarginV={margin_v}"
+            f"BackColour=&H88000000,OutlineColour=&H88000000,BorderStyle=3,Outline=5,Shadow=0,Alignment={align},{margins}"
         )
     if st == "clean_minimal":
-        # 极简细白影院风
         return (
             f"FontName={font_name},FontSize={sz},PrimaryColour=&H00F4F6FB,"
-            f"OutlineColour=&H0012151E,BorderStyle=1,Outline=1,Shadow=0,Alignment={align},MarginV={margin_v}"
+            f"OutlineColour=&H0012151E,BorderStyle=1,Outline=1,Shadow=0,Alignment={align},{margins}"
         )
-    # 默认 classic_white 影视经典白字黑边
     return (
         f"FontName={font_name},FontSize={sz},PrimaryColour=&H00FFFFFF,"
-        f"OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,Alignment={align},MarginV={margin_v}"
+        f"OutlineColour=&H00000000,BorderStyle=1,Outline=1.8,Shadow=1,Alignment={align},{margins}"
     )
 
 

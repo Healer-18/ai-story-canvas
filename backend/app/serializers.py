@@ -1,7 +1,8 @@
 import json
 from typing import Any, Dict
 
-from .db import Asset, ChatMessage, ExportJob, LibraryItem, ModelConfig, Project, Shot
+from .db import Asset, ChatMessage, ExportJob, JobRun, LibraryItem, ModelConfig, Project, Shot
+from .security import decrypt_secret, is_encrypted_secret
 
 
 def mask_key(key: str) -> str:
@@ -25,6 +26,8 @@ def serialize_project(p: Project) -> Dict[str, Any]:
         "style_confirmed": bool(p.style_confirmed),
         "owner_name": p.owner_name,
         "bgm_url": p.bgm_url,
+        "qc_report": json.loads(getattr(p, "qc_report_json", "{}") or "{}"),
+        "cost_limit_cny": float(getattr(p, "cost_limit_cny", 20.0) or 20.0),
         "created_at": p.created_at.isoformat() if p.created_at else "",
         "updated_at": p.updated_at.isoformat() if p.updated_at else "",
     }
@@ -82,6 +85,9 @@ def serialize_shot(s: Shot) -> Dict[str, Any]:
         "audio_url": s.audio_url,
         "audio_status": s.audio_status,
         "audio_duration_sec": s.audio_duration_sec,
+        "needs_redo": bool(getattr(s, "needs_redo", False)),
+        "qc_status": getattr(s, "qc_status", "unchecked") or "unchecked",
+        "qc_summary": getattr(s, "qc_summary", "") or "",
         "error_message": s.error_message,
         "created_at": s.created_at.isoformat() if s.created_at else "",
         "updated_at": s.updated_at.isoformat() if s.updated_at else "",
@@ -89,18 +95,47 @@ def serialize_shot(s: Shot) -> Dict[str, Any]:
 
 
 def serialize_model(m: ModelConfig) -> Dict[str, Any]:
+    plain_key = decrypt_secret(m.api_key)
     return {
         "id": m.id,
         "name": m.name,
         "capability": m.capability,
         "provider_type": m.provider_type,
         "base_url": m.base_url,
-        "has_api_key": bool(m.api_key),
-        "api_key_masked": mask_key(m.api_key),
+        "has_api_key": bool(plain_key),
+        "api_key_encrypted": is_encrypted_secret(m.api_key),
+        "api_key_masked": mask_key(plain_key),
         "model_name": m.model_name,
         "extra": json.loads(m.extra_json or "{}"),
         "is_default": bool(m.is_default),
         "created_at": m.created_at.isoformat() if m.created_at else "",
+    }
+
+
+def serialize_job(j: JobRun) -> Dict[str, Any]:
+    return {
+        "id": j.id,
+        "project_id": j.project_id,
+        "job_type": j.job_type,
+        "title": j.title,
+        "status": j.status,
+        "current_step": j.current_step,
+        "progress_pct": int(j.progress_pct or 0),
+        "total_items": int(j.total_items or 0),
+        "done_items": int(j.done_items or 0),
+        "failed_items": int(j.failed_items or 0),
+        "retry_count": int(j.retry_count or 0),
+        "max_retries": int(j.max_retries or 0),
+        "estimated_calls": int(j.estimated_calls or 0),
+        "estimated_cost_cny": round(float(j.estimated_cost_cny or 0.0), 4),
+        "cost_limit_cny": round(float(j.cost_limit_cny or 20.0), 2),
+        "model_name": j.model_name or "",
+        "duration_ms": int(j.duration_ms or 0),
+        "items": json.loads(j.items_json or "[]"),
+        "result": json.loads(j.result_json or "{}"),
+        "error_message": j.error_message or "",
+        "created_at": j.created_at.isoformat() if j.created_at else "",
+        "updated_at": j.updated_at.isoformat() if j.updated_at else "",
     }
 
 

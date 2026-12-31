@@ -11,12 +11,24 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+import logging
 from .config import APP_VERSION, BASE_DIR, CORS_ORIGINS, FFMPEG_PATH, MUSETALK_ROOT, PROJECT_ROOT, STARTER_ASSETS_DIR, STORAGE_DIR
-from .db import Asset, ChatMessage, ExportJob, LibraryItem, ModelConfig, Project, SessionLocal, Shot, init_db
+from .db import Asset, ChatMessage, CostRecord, ExportJob, JobRun, LibraryItem, ModelConfig, Project, SessionLocal, Shot, init_db
 from .musetalk_runner import check_musetalk_status
 from .providers import DEFAULT_STYLES
-from .routers import assets, canvas, export, library, models, projects, tools, updater
+from .routers import agent, assets, canvas, export, jobs, library, models, projects, tools, updater
+from .security import get_api_token, is_lan_allowed, is_local_token_required, is_loopback_host
 from .starter_pack import seed_starter_library, seed_starter_templates
+
+_LOG_DIR = BASE_DIR / "data" / "logs"
+_LOG_DIR.mkdir(parents=True, exist_ok=True)
+_APP_LOG_PATH = _LOG_DIR / "app.log"
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    handlers=[logging.FileHandler(_APP_LOG_PATH, encoding="utf-8")],
+)
+_logger = logging.getLogger("xingmu.main")
 
 
 def _reset_stale_running_jobs():
@@ -38,6 +50,10 @@ def _reset_stale_running_jobs():
         )
         db.query(ExportJob).filter(ExportJob.status == "running").update(
             {"status": "failed", "error_message": interrupted_msg}, synchronize_session=False
+        )
+        # 统一任务表：中断的 running 任务改为 paused，保留进度支持重启后继续续跑
+        db.query(JobRun).filter(JobRun.status == "running").update(
+            {"status": "paused", "current_step": "服务重启中断，可点击续跑继续完成剩余项"}, synchronize_session=False
         )
         db.commit()
     finally:
@@ -240,6 +256,8 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="星幕工坊 API", version=APP_VERSION, lifespan=lifespan)
 
 allow_wildcard = not CORS_ORIGINS or "*" in CORS_ORIGINS
+if allow_wildcard:
+    _logger.warning("安全警告：CORS_ORIGINS 当前为全开放（*），局域网部署时请务必设置 XINGMU_API_TOKEN 并收紧 CORS_ORIGINS！")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"] if allow_wildcard else CORS_ORIGINS,
@@ -247,6 +265,48 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+class TokenAuthMiddleware:
+    """局域网访问开关与可选本地令牌校验（本机桌面端默认免登，非回环请求强校验令牌）。"""
+
+    def __init__(self, asgi_app):
+        self.app = asgi_app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        path = scope.get("path", "")
+        if not path.startswith("/api/") or path == "/api/health":
+            return await self.app(scope, receive, send)
+
+        client_host = (scope.get("client") or ("", 0))[0]
+        is_local = is_loopback_host(client_host)
+        token = get_api_token()
+
+        # 非本机请求默认拒绝，除非显式开启 XINGMU_ALLOW_LAN=1 且携带正确令牌
+        if not is_local:
+            if not is_lan_allowed():
+                resp = JSONResponse({"detail": "默认仅允许本机访问；如需局域网访问，请设置 XINGMU_ALLOW_LAN=1 和 XINGMU_API_TOKEN"}, status_code=403)
+                return await resp(scope, receive, send)
+            if not token:
+                resp = JSONResponse({"detail": "局域网模式必须配置 XINGMU_API_TOKEN 才能调用接口"}, status_code=403)
+                return await resp(scope, receive, send)
+
+        if token and (not is_local or is_local_token_required()):
+            hdrs = {k.decode("latin1").lower(): v.decode("latin1") for k, v in (scope.get("headers") or [])}
+            provided = hdrs.get("x-xingmu-token", "")
+            auth = hdrs.get("authorization", "")
+            if not provided and auth.lower().startswith("bearer "):
+                provided = auth[7:].strip()
+            if provided != token:
+                resp = JSONResponse({"detail": "未授权：缺少或错误的访问令牌（X-XingMu-Token）"}, status_code=401)
+                return await resp(scope, receive, send)
+
+        return await self.app(scope, receive, send)
+
+
+app.add_middleware(TokenAuthMiddleware)
 
 
 class NoDuplicateJobs:
@@ -318,6 +378,8 @@ app.include_router(canvas.router)
 app.include_router(export.router)
 app.include_router(updater.router)
 app.include_router(tools.router)
+app.include_router(jobs.router)
+app.include_router(agent.router)
 
 
 @app.get("/api/health")
@@ -344,13 +406,25 @@ def extensions_info():
     tools = [
         {"name": "project_list", "desc": "列出本地全部短剧项目与基本信息"},
         {"name": "project_detail", "desc": "读取指定项目的角色、场景、道具与分镜详情"},
+        {"name": "project_summary", "desc": "汇总进度、任务、验收结果与费用"},
         {"name": "script_parse", "desc": "按剧本或大纲一键拆解出完整资产库与分镜"},
         {"name": "asset_generate", "desc": "为指定角色、场景或道具生成高清定妆图"},
         {"name": "asset_lock_views", "desc": "为角色生成正/侧/背三视图以锁定多角度一致性"},
         {"name": "voice_synthesize", "desc": "按角色专属音色与语速实时合成配音"},
         {"name": "canvas_grid_generate", "desc": "在画布生成四/九宫格低成本多视角选镜图"},
         {"name": "shot_render", "desc": "生成指定分镜的首帧图或动态运镜视频"},
+        {"name": "shot_rerun", "desc": "单镜重跑（首帧/视频/两者）"},
         {"name": "export_mp4", "desc": "合成配音、字幕与转场并导出 MP4 成片"},
+        {"name": "agent_build_flow", "desc": "一句话建流（建项目→拆分镜→建节点→连线→防重叠排版）"},
+        {"name": "agent_schedule", "desc": "按统一任务系统批量调度生成（需 confirm=true）"},
+        {"name": "agent_verify", "desc": "逐镜抽帧与成片自动质检并生成接触表"},
+        {"name": "agent_autopilot", "desc": "一句话全自动出片（建流→生成→导出→验收，需 confirm=true）"},
+        {"name": "job_status", "desc": "查询任务列表或单个 job_id 进度"},
+        {"name": "job_control", "desc": "取消、暂停或断点续跑任务"},
+        {"name": "canvas_node_create", "desc": "在画布新增单个节点"},
+        {"name": "canvas_node_update", "desc": "修改单个节点的标题、提示词或台词"},
+        {"name": "canvas_node_delete", "desc": "永久删除单个节点（需 confirm=true）"},
+        {"name": "canvas_edge_connect", "desc": "连接两个节点建立上下游关联"},
     ]
     mcp_config = {
         "mcpServers": {
@@ -423,6 +497,38 @@ def system_detect_proxy():
     from .network_helper import detect_and_apply_proxy
 
     return detect_and_apply_proxy(force_probe=True)
+
+
+@app.get("/api/system/logs/export")
+def export_system_logs():
+    """导出脱敏本地运行日志与各模型失败率统计（自动抹除 sk-/Bearer 类密钥）。"""
+    db = SessionLocal()
+    try:
+        rows = db.query(CostRecord).order_by(CostRecord.id.desc()).limit(200).all()
+        stats = {}
+        for r in rows:
+            k = r.model_name or r.provider_type or "unknown"
+            d = stats.setdefault(k, {"calls": 0, "failed": 0, "last_error": ""})
+            d["calls"] += 1
+            if not r.success:
+                d["failed"] += 1
+                if not d["last_error"] and r.error_message:
+                    d["last_error"] = r.error_message[:140]
+    finally:
+        db.close()
+
+    raw_log = ""
+    if _APP_LOG_PATH.is_file():
+        lines = _APP_LOG_PATH.read_text(encoding="utf-8", errors="ignore").splitlines()[-120:]
+        raw_log = "\n".join(lines)
+    # 脱敏密钥
+    raw_log = re.sub(r"(sk-[A-Za-z0-9_-]{8,}|Bearer\s+[A-Za-z0-9._-]{10,})", "[REDACTED]", raw_log)
+    return {
+        "version": APP_VERSION,
+        "cors_wildcard_warning": allow_wildcard,
+        "model_failure_stats": stats,
+        "recent_log": raw_log,
+    }
 
 
 @app.get("/api/download/source")

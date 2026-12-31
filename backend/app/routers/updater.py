@@ -75,6 +75,7 @@ _CACHE_TTL_SEC = 1800  # 30 分钟内存缓存，避免频繁请求外部接口
 
 class UpdateApplyRequest(BaseModel):
     download_url: Optional[str] = None
+    expected_sha256: Optional[str] = None
     auto_restart: bool = True
 
 
@@ -113,15 +114,22 @@ def _detect_archive_prefix(names: List[str]) -> str:
 
 
 def _backup_user_database() -> str:
-    """覆盖更新前自动备份用户数据库，默认保留最近 5 份，双保险保护个人资料。"""
+    """覆盖更新前自动备份用户数据库、.env 与更新偏好配置，默认保留最近 5 份。"""
     db_path = BASE_DIR / "data" / "studio.db"
-    if not db_path.is_file():
-        return ""
     backup_dir = BASE_DIR / "data" / "backups"
     backup_dir.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    dst = backup_dir / f"studio_before_update_v{APP_VERSION}_{ts}.db"
-    shutil.copy2(db_path, dst)
+    dst_db = ""
+    if db_path.is_file():
+        dst = backup_dir / f"studio_before_update_v{APP_VERSION}_{ts}.db"
+        shutil.copy2(db_path, dst)
+        dst_db = str(dst)
+
+    env_path = BASE_DIR / ".env"
+    if env_path.is_file():
+        shutil.copy2(env_path, backup_dir / f"env_before_update_v{APP_VERSION}_{ts}.bak")
+    if PREFS_FILE.is_file():
+        shutil.copy2(PREFS_FILE, backup_dir / f"updater_prefs_before_update_v{APP_VERSION}_{ts}.json")
 
     backups = sorted(
         backup_dir.glob("studio_before_update_*.db"),
@@ -133,7 +141,18 @@ def _backup_user_database() -> str:
             old.unlink(missing_ok=True)
         except Exception:
             pass
-    return str(dst)
+    return dst_db
+
+
+def _extract_sha256_from_notes(notes: str, asset_name: str = "") -> str:
+    """从 Release 说明文字中解析 SHA-256 哈希值（若有）。"""
+    text = notes or ""
+    if asset_name:
+        m = re.search(rf"{re.escape(asset_name)}.*?([0-9a-fA-F]{{64}})", text, re.S)
+        if m:
+            return m.group(1).lower()
+    m2 = re.search(r"SHA-?256[^\w]{0,12}([0-9a-fA-F]{64})", text, re.I)
+    return m2.group(1).lower() if m2 else ""
 
 
 def _file_sha256(path: Path) -> str:
@@ -379,9 +398,15 @@ def _extract_overlay_zip(zip_path: Path) -> Tuple[int, int, List[str], str]:
 async def apply_update(request: Request, payload: UpdateApplyRequest = UpdateApplyRequest()):
     """一键下载最新程序包并执行纯覆盖更新：自动备份数据库、100% 保留用户资料、增量补齐依赖并平滑重启。"""
     download_url = (payload.download_url or "").strip()
+    expected_sha256 = (payload.expected_sha256 or "").strip().lower()
     if not download_url:
         info = await _fetch_latest_release()
         download_url = info.get("download_url") or ""
+        if not expected_sha256:
+            expected_sha256 = _extract_sha256_from_notes(
+                info.get("release_notes") or "",
+                info.get("asset_name") or "",
+            )
         if not download_url:
             raise HTTPException(status_code=400, detail="未找到可下载的更新压缩包地址")
 
@@ -405,7 +430,16 @@ async def apply_update(request: Request, payload: UpdateApplyRequest = UpdateApp
         zip_path.unlink(missing_ok=True)
         raise HTTPException(status_code=502, detail=f"下载更新包失败：{exc}")
 
-    # 覆盖前记录 requirements.txt 指纹并自动备份用户数据库
+    # 校验下载包 SHA-256 完整性（如提供了校验值或 Release 说明包含 SHA-256）
+    actual_sha256 = await asyncio.to_thread(_file_sha256, zip_path)
+    if expected_sha256 and actual_sha256 != expected_sha256:
+        zip_path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=400,
+            detail=f"更新包 SHA-256 校验失败，已取消安装（期望 {expected_sha256[:12]}...，实际 {actual_sha256[:12]}...）",
+        )
+
+    # 覆盖前记录 requirements.txt 指纹并自动备份用户数据库与配置
     req_file = BASE_DIR / "requirements.txt"
     old_req_hash = _file_sha256(req_file)
     backup_path = await asyncio.to_thread(_backup_user_database)
@@ -453,6 +487,8 @@ async def apply_update(request: Request, payload: UpdateApplyRequest = UpdateApp
         "new_version": new_ver,
         "updated_files": updated_count,
         "protected_skipped": skipped_count,
+        "sha256": actual_sha256,
+        "sha256_verified": bool(expected_sha256),
         "backup_path": backup_path,
         "deps_updated": deps_updated,
         "warnings": warnings[:5],

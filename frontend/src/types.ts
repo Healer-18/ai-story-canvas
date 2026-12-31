@@ -123,19 +123,20 @@ export interface ModelConfig {
   id: number
   name: string
   capability: ModelCapability
-  provider_type: 'demo' | 'openai_compatible' | 'edge_tts' | 'musetalk_local'
+  provider_type: 'demo' | 'openai_compatible' | 'edge_tts' | 'musetalk_local' | 'comfyui_local' | 'local_tts'
   base_url: string
   has_api_key: boolean
+  api_key_encrypted?: boolean
   api_key_masked: string
   model_name: string
-  extra: Record<string, any>
+  extra: Record<string, unknown>
   is_default: boolean
 }
 
 export interface ModelPreset {
   label: string
   capability: ModelCapability
-  provider_type: 'demo' | 'openai_compatible' | 'edge_tts' | 'musetalk_local'
+  provider_type: 'demo' | 'openai_compatible' | 'edge_tts' | 'musetalk_local' | 'comfyui_local' | 'local_tts'
   base_url: string
   model_name: string
 }
@@ -317,4 +318,55 @@ export interface ToolRecord {
   input: Record<string, any>
   output: Record<string, any>
   created_at: string
+}
+
+export interface JobRun {
+  id: string
+  project_id: number | null
+  job_type: string
+  title: string
+  status: 'queued' | 'running' | 'paused' | 'completed' | 'failed' | 'cancelled' | 'awaiting_confirm'
+  current_step: string
+  progress_pct: number
+  total_items: number
+  done_items: number
+  failed_items: number
+  retry_count: number
+  max_retries: number
+  estimated_calls: number
+  estimated_cost_cny: number
+  cost_limit_cny: number
+  model_name: string
+  duration_ms: number
+  error_message: string
+  created_at: string
+  updated_at: string
+}
+
+export interface JobEstimate {
+  project_id: number
+  target: string
+  estimated_calls: number
+  estimated_cost_cny: number
+  cost_limit_cny: number
+  over_limit: boolean
+}
+
+export interface QcReport {
+  project_id: number
+  status: 'pass' | 'warn' | 'fail'
+  checked_at: string
+  summary: { total: number; pass: number; warn: number; fail: number; needs_redo: number }
+  contact_sheet_url: string
+}
+
+export interface AgentSummary {
+  project_id: number
+  project_name: string
+  assets_total: number
+  assets_done: number
+  shots_total: number
+  jobs: JobRun[]
+  qc_report: QcReport
+  cost_summary: { total_calls: number; failed_calls: number; total_cost_cny: number; cost_limit_cny: number }
 }

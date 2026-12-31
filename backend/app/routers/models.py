@@ -4,8 +4,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from ..db import ModelConfig, get_db
-from ..providers import test_model_connection
+from ..providers import preflight_check_model, test_model_connection
 from ..schemas import ModelConfigCreate, ModelConfigUpdate, ModelDiscoverRequest
+from ..security import encrypt_secret
 from ..serializers import serialize_model
 
 router = APIRouter(prefix="/api/models", tags=["models"])
@@ -152,6 +153,27 @@ MODEL_PRESETS = [
         "model_name": "musetalk-v1.5",
     },
     {
+        "label": "本地 ComfyUI 生图（按显存自适应）",
+        "capability": "image",
+        "provider_type": "comfyui_local",
+        "base_url": "http://127.0.0.1:8188",
+        "model_name": "flux-workflow",
+    },
+    {
+        "label": "本地 ComfyUI 生视频（需 16GB+ 显存）",
+        "capability": "video",
+        "provider_type": "comfyui_local",
+        "base_url": "http://127.0.0.1:8188",
+        "model_name": "wan-i2v-workflow",
+    },
+    {
+        "label": "本地 TTS 配音接口（离线可用）",
+        "capability": "tts",
+        "provider_type": "local_tts",
+        "base_url": "http://127.0.0.1:9880",
+        "model_name": "local-voice",
+    },
+    {
         "label": "Edge 免费中文配音（云希）",
         "capability": "tts",
         "provider_type": "edge_tts",
@@ -181,7 +203,7 @@ def create_model(payload: ModelConfigCreate, db: Session = Depends(get_db)):
         capability=payload.capability,
         provider_type=payload.provider_type,
         base_url=payload.base_url.strip(),
-        api_key=payload.api_key.strip(),
+        api_key=encrypt_secret(payload.api_key.strip()),
         model_name=payload.model_name.strip(),
         extra_json=json.dumps(payload.extra or {}, ensure_ascii=False),
         is_default=payload.is_default,
@@ -204,8 +226,11 @@ def update_model(model_id: int, payload: ModelConfigUpdate, db: Session = Depend
     if "extra" in data:
         m.extra_json = json.dumps(data.pop("extra") or {}, ensure_ascii=False)
     # 如果前端传入空 api_key 且没有打算清空，保留原密钥
-    if "api_key" in data and data["api_key"] == "":
-        data.pop("api_key")
+    if "api_key" in data:
+        if data["api_key"] == "":
+            data.pop("api_key")
+        else:
+            data["api_key"] = encrypt_secret(data["api_key"])
     for k, v in data.items():
         setattr(m, k, v)
     db.commit()
@@ -314,3 +339,12 @@ async def test_model(model_id: int, db: Session = Depends(get_db)):
     if not m:
         raise HTTPException(status_code=404, detail="模型配置不存在")
     return await test_model_connection(m)
+
+
+@router.post("/{model_id}/preflight")
+def preflight_model(model_id: int, task_mode: str = "text_to_image", db: Session = Depends(get_db)):
+    """生成前能力预检：提前拦截不支持的任务类型或缺失的密钥/地址。"""
+    m = db.query(ModelConfig).filter(ModelConfig.id == model_id).first()
+    if not m:
+        raise HTTPException(status_code=404, detail="模型配置不存在")
+    return preflight_check_model(m, task_mode)

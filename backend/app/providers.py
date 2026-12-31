@@ -13,6 +13,7 @@ import httpx
 from PIL import Image, ImageDraw, ImageFont
 
 from .config import CJK_FONT_PATH, FFMPEG_PATH, FFPROBE_PATH, STORAGE_DIR, safe_media_path
+from .security import decrypt_secret
 
 DEFAULT_STYLES = [
     {
@@ -135,7 +136,7 @@ def render_demo_image(
 
     # 角标
     f_badge = _get_font(max(20, int(w * 0.032)))
-    badge_text = badge or "演示概念图"
+    badge_text = f"演示 · {badge}" if badge and "演示" not in badge else (badge or "演示模式 · 非真实生成")
     bb = draw.textbbox((0, 0), badge_text, font=f_badge)
     bw = bb[2] - bb[0] + 32
     bh = bb[3] - bb[1] + 18
@@ -583,7 +584,7 @@ async def parse_script_with_model(
         "temperature": 0.4,
     }
     headers = {
-        "Authorization": f"Bearer {model_cfg.api_key or 'none'}",
+        "Authorization": f"Bearer {decrypt_secret(model_cfg.api_key) or 'none'}",
         "Content-Type": "application/json",
     }
 
@@ -613,7 +614,7 @@ async def generate_chat_reply(
     base_url = _gateway_v1(model_cfg.base_url) if _is_unified_gateway(model_cfg.base_url) else _normalize_base_url(model_cfg.base_url)
     endpoint = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
     headers = {
-        "Authorization": f"Bearer {model_cfg.api_key or 'none'}",
+        "Authorization": f"Bearer {decrypt_secret(model_cfg.api_key) or 'none'}",
         "Content-Type": "application/json",
     }
     payload = {
@@ -908,7 +909,7 @@ async def generate_image_with_model(
 
     endpoint = base_url if base_url.endswith("/images/generations") else f"{base_url}/images/generations"
     headers = {
-        "Authorization": f"Bearer {model_cfg.api_key or 'none'}",
+        "Authorization": f"Bearer {decrypt_secret(model_cfg.api_key) or 'none'}",
         "Content-Type": "application/json",
     }
     payload: Dict[str, Any] = {
@@ -1007,7 +1008,7 @@ async def generate_video_with_model(
     base_url = _normalize_base_url(model_cfg.base_url)
     endpoint = base_url if "/video" in base_url else f"{base_url}/videos/generations"
     headers = {
-        "Authorization": f"Bearer {model_cfg.api_key or 'none'}",
+        "Authorization": f"Bearer {decrypt_secret(model_cfg.api_key) or 'none'}",
         "Content-Type": "application/json",
     }
     full_prompt = f"{prompt}。{style_prompt}" if style_prompt else prompt
@@ -1153,7 +1154,7 @@ async def generate_tts_with_model(
         extra = json.loads(model_cfg.extra_json or "{}")
         voice = override or (extra.get("voice", "alloy") if isinstance(extra, dict) else "alloy")
         headers = {
-            "Authorization": f"Bearer {model_cfg.api_key or 'none'}",
+            "Authorization": f"Bearer {decrypt_secret(model_cfg.api_key) or 'none'}",
             "Content-Type": "application/json",
         }
         payload = {
@@ -1171,11 +1172,33 @@ async def generate_tts_with_model(
             dur = get_media_duration(out_path) or fallback_duration
             return f"/media/audio/{filename}", dur
 
+    # 1.5 本地 TTS 配音接口位（离线可用，兼容 {text, voice, speed} JSON -> 音频流）
+    if model_cfg and model_cfg.provider_type == "local_tts":
+        endpoint = (model_cfg.base_url or "").strip().rstrip("/")
+        if not endpoint.startswith("http"):
+            raise RuntimeError("本地 TTS 接口地址未配置，请到右上角「模型」填写如 http://127.0.0.1:9880")
+        if not endpoint.endswith(("/tts", "/audio/speech", "/synthesize")):
+            endpoint = f"{endpoint}/tts"
+        try:
+            async with httpx.AsyncClient(timeout=90.0, trust_env=False) as client:
+                resp = await client.post(
+                    endpoint,
+                    json={"text": content, "voice": override or model_cfg.model_name or "default", "speed": safe_speed},
+                )
+                resp.raise_for_status()
+                filename = f"aud_{uuid.uuid4().hex[:12]}.wav"
+                out_path = STORAGE_DIR / "audio" / filename
+                out_path.write_bytes(resp.content)
+                dur = get_media_duration(out_path) or fallback_duration
+                return f"/media/audio/{filename}", dur
+        except Exception as exc:
+            raise RuntimeError(f"本地 TTS 服务连接失败（{endpoint}）：{exc}。请确认本地配音服务已启动，或切换回 Edge 配音。")
+
     # 2. 演示模式直接返回静音占位音轨
     if model_cfg and model_cfg.provider_type == "demo":
         return await asyncio.to_thread(_generate_silent_audio, fallback_duration)
 
-    # 3. 免费 Edge TTS 中文拟真配音（优先采用角色专属绑定音色或自定义 Neural ID + 语速调节）
+    # 3. 免费 Edge TTS 中文拟真配音（断网或失败时明确报错，绝不返回静音片冒充成片）
     try:
         import edge_tts
 
@@ -1193,21 +1216,86 @@ async def generate_tts_with_model(
         dur = get_media_duration(out_path) or fallback_duration
         return f"/media/audio/{filename}", dur
     except Exception as exc:
-        raise RuntimeError(f"Edge 免费中文配音失败（可能是网络受限或接口波动）：{exc}。请稍后重试，或在「模型配置」中改用其他语音接口。")
+        raise RuntimeError(
+            f"Edge 免费中文配音失败（可能是断网或网络波动）：{exc}。未生成静音片冒充成片，请在「模型」中切换本地 TTS 接口或检查网络后重试。"
+        )
+
+
+def _comfyui_vram_advice(vram_gb: float) -> Dict[str, Any]:
+    if vram_gb < 8:
+        return {"tier": "<8GB", "can_run": ["SD1.5 / 轻量化 512px 生图"], "cannot_run": ["Flux 高清生图", "Wan/视频生成"]}
+    if vram_gb < 12:
+        return {"tier": "8-12GB", "can_run": ["SDXL 1024px 生图", "轻量化 Flux Q4"], "cannot_run": ["720P 以上长视频生成"]}
+    if vram_gb < 24:
+        return {"tier": "12-24GB", "can_run": ["Flux 满血/FP8 生图", "480P 图生视频"], "cannot_run": ["1080P 长时长视频"]}
+    return {"tier": "24GB+", "can_run": ["Flux 高清生图", "720P 图生视频", "多角色 LoRA"], "cannot_run": []}
+
+
+def preflight_check_model(model_cfg: Any, task_mode: str = "text_to_image") -> Dict[str, Any]:
+    """生成前能力预检：提前拦截不支持的任务类型或缺失的密钥/地址。"""
+    if not model_cfg:
+        return {"ok": False, "reason": "未找到可用模型，请先在右上角「模型」中添加配置"}
+    ptype = (model_cfg.provider_type or "openai_compatible").lower()
+    cap = (model_cfg.capability or "").lower()
+    mode = (task_mode or "").lower()
+
+    if ptype == "demo":
+        return {"ok": True, "is_demo": True, "message": "演示模式就绪（将生成明确标注的演示占位产物）"}
+    if ptype == "musetalk_local" and mode not in ("lipsync", "musetalk"):
+        return {"ok": False, "reason": "MuseTalk 本地模型仅支持对口型任务，不能用于普通文生图或文生视频"}
+    if mode in ("image_to_video", "text_to_video") and cap != "video":
+        return {"ok": False, "reason": f"所选模型「{model_cfg.name}」是 {cap} 类型，不支持视频生成，请切换到视频模型"}
+    if mode in ("text_to_image", "image_to_image") and cap != "image":
+        return {"ok": False, "reason": f"所选模型「{model_cfg.name}」是 {cap} 类型，不支持生图，请切换到生图模型"}
+    if ptype in ("openai_compatible", "comfyui_local", "local_tts") and not (model_cfg.base_url or "").strip():
+        return {"ok": False, "reason": f"模型「{model_cfg.name}」缺少接口地址（Base URL）"}
+    if ptype == "openai_compatible" and not decrypt_secret(model_cfg.api_key):
+        if "127.0.0.1" not in (model_cfg.base_url or "") and "localhost" not in (model_cfg.base_url or ""):
+            return {"ok": False, "reason": f"模型「{model_cfg.name}」缺少 API 密钥，请先在「模型」中填写密钥"}
+    return {"ok": True, "is_demo": False, "message": f"预检通过：{model_cfg.name}"}
 
 
 async def test_model_connection(model_cfg: Any) -> Dict[str, Any]:
     if model_cfg.provider_type == "demo":
-        return {"ok": True, "message": "内置演示引擎就绪，无需密钥即可运行"}
+        return {"ok": True, "message": "内置演示引擎就绪，无需密钥即可运行（产物标注演示）"}
     if model_cfg.provider_type == "musetalk_local":
         from .musetalk_runner import check_musetalk_status
 
         st = check_musetalk_status(model_cfg.base_url or "")
         return {"ok": bool(st["ready"]), "message": str(st["message"])}
+    if model_cfg.provider_type == "comfyui_local":
+        base = (model_cfg.base_url or "http://127.0.0.1:8188").strip().rstrip("/")
+        try:
+            async with httpx.AsyncClient(timeout=8.0, trust_env=False) as client:
+                resp = await client.get(f"{base}/system_stats")
+                resp.raise_for_status()
+                stats = resp.json()
+            devs = stats.get("devices") or []
+            vram_gb = round(float((devs[0].get("vram_total") or 0) / (1024 ** 3)), 1) if devs else 0.0
+            advice = _comfyui_vram_advice(vram_gb)
+            return {
+                "ok": True,
+                "vram_gb": vram_gb,
+                "advice": advice,
+                "message": f"ComfyUI 已连通（显存 {vram_gb}GB · {advice['tier']}）。可跑：{'/'.join(advice['can_run'])}"
+                + (f"；不建议：{'/'.join(advice['cannot_run'])}" if advice["cannot_run"] else ""),
+            }
+        except Exception as exc:
+            return {"ok": False, "message": f"未连上本地 ComfyUI（{base}）：{exc}。请先启动 ComfyUI（默认端口 8188），再重试（未进行真机显卡联调时可先用演示模式）。"}
+    if model_cfg.provider_type == "local_tts":
+        base = (model_cfg.base_url or "").strip().rstrip("/")
+        if not base:
+            return {"ok": False, "message": "请先填写本地 TTS 服务地址（如 http://127.0.0.1:9880）"}
+        try:
+            async with httpx.AsyncClient(timeout=6.0, trust_env=False) as client:
+                r = await client.get(base)
+            return {"ok": r.status_code < 500, "message": f"本地 TTS 端口可连通（HTTP {r.status_code}）"}
+        except Exception as exc:
+            return {"ok": False, "message": f"未连上本地 TTS（{base}）：{exc}。确认服务已启动后再试。"}
     if model_cfg.provider_type == "edge_tts":
         try:
             import edge_tts  # noqa: F401
-            return {"ok": True, "message": "Edge 免费中文配音插件已就绪"}
+            return {"ok": True, "message": "Edge 免费中文配音插件已就绪（需联网使用；断网可切本地 TTS）"}
         except Exception as exc:
             return {"ok": False, "message": f"未安装 edge-tts：{exc}"}
 
@@ -1216,7 +1304,7 @@ async def test_model_connection(model_cfg: Any) -> Dict[str, Any]:
 
     base_url = _gateway_v1(model_cfg.base_url) if _is_unified_gateway(model_cfg.base_url) else _normalize_base_url(model_cfg.base_url)
     models_url = f"{base_url}/models"
-    headers = {"Authorization": f"Bearer {model_cfg.api_key or 'none'}"}
+    headers = {"Authorization": f"Bearer {decrypt_secret(model_cfg.api_key) or 'none'}"}
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.get(models_url, headers=headers)
