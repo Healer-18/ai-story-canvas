@@ -6,13 +6,14 @@
 
 **一句创意 → 全自动建流 → 生成 → 抽帧质检 → 导出 MP4 —— 本地优先 · 开源免费的 AI 短剧创作与双模节点画布工作台**
 
-[![Release](https://img.shields.io/badge/版本-v3.5.0-2563eb?style=flat-square)](https://github.com/Healer-18/ai-story-canvas/releases/latest)
+[![Release](https://img.shields.io/badge/版本-v3.5.1-2563eb?style=flat-square)](https://github.com/Healer-18/ai-story-canvas/releases/latest)
+[![CI](https://github.com/Healer-18/ai-story-canvas/actions/workflows/ci.yml/badge.svg)](https://github.com/Healer-18/ai-story-canvas/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/平台-Windows%20%7C%20macOS-0f172a?style=flat-square)](#快速开始30-秒上手)
 [![License](https://img.shields.io/badge/协议-MIT-10b981?style=flat-square)](./LICENSE)
 [![Stack](https://img.shields.io/badge/技术栈-FastAPI%20%2B%20React%20%2B%20FFmpeg-6366f1?style=flat-square)](#为什么选择星幕工坊)
 [![MCP & CLI](https://img.shields.io/badge/扩展-MCP%20%2B%20CLI-0ea5e9?style=flat-square)](#命令行与-mcp-扩展)
 
-**[⬇️ 下载最新免配置包（v3.5.0）](https://github.com/Healer-18/ai-story-canvas/releases/latest)** · **[📖 中文使用说明书](./使用说明书.md)** · **[✨ 核心界面实拍](#界面实拍预览)** · **[🚀 快速开始](#快速开始30-秒上手)**
+**[⬇️ 下载最新免配置包（v3.5.1）](https://github.com/Healer-18/ai-story-canvas/releases/latest)** · **[📖 中文使用说明书](./使用说明书.md)** · **[✨ 核心界面实拍](#界面实拍预览)** · **[🚀 快速开始](#快速开始30-秒上手)**
 
 </div>
 
@@ -108,7 +109,7 @@
 
 ### Windows
 
-1. 前往 **[Releases 发行版页面](https://github.com/Healer-18/ai-story-canvas/releases/latest)** 下载最新 **`xingmu-studio-v3.5.0-win-mac-ready.zip`** 并**完整解压缩**。
+1. 前往 **[Releases 发行版页面](https://github.com/Healer-18/ai-story-canvas/releases/latest)** 下载最新 **`xingmu-studio-v3.5.1-win-mac-ready.zip`** 并**完整解压缩**。
 2. 双击 **`启动星幕工坊.vbs`**（或 **`双击启动.bat`**）静默启动并打开原生无边框桌面窗口，全程不弹黑框。
 3. （可选）双击 **`创建桌面快捷方式.bat`** 在桌面生成专属图标；退出后台可双击 **`停止星幕工坊.vbs`**。
 

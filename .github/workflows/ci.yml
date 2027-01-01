@@ -21,7 +21,9 @@ jobs:
           pip install -r backend/requirements.txt pytest
       - name: Run pytest smoke, MCP/CLI & autopilot tests
         working-directory: backend
-        run: pytest -v
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -v
 
   frontend-build:
     runs-on: ubuntu-latest

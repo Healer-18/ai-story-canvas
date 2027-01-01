@@ -486,7 +486,7 @@ export function App() {
             title={
               updateInfo?.has_update
                 ? `发现新版本 v${updateInfo.latest_version}（点击无损覆盖更新）`
-                : `软件更新中心（当前已是最新 v${updateInfo?.current_version || '3.5.0'}）`
+                : `软件更新中心（当前已是最新 v${updateInfo?.current_version || '3.5.1'}）`
             }
             className="relative flex h-9 w-10 items-center justify-center rounded-xl border border-line bg-white/[0.04] text-gray-300 transition hover:border-lineLight hover:text-white"
           >
