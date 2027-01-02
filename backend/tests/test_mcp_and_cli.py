@@ -40,6 +40,11 @@ def test_mcp_tool_list_complete():
         "canvas_node_update",
         "canvas_node_delete",
         "canvas_edge_connect",
+        "director3d_get_scene",
+        "director3d_set_camera",
+        "director3d_move_character",
+        "director3d_export",
+        "director3d_copy_snapshot",
     }
     assert expected.issubset(names)
     for t in xingmu_cli.MCP_TOOLS:

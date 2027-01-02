@@ -16,7 +16,7 @@ from .config import APP_VERSION, BASE_DIR, CORS_ORIGINS, FFMPEG_PATH, MUSETALK_R
 from .db import Asset, ChatMessage, CostRecord, ExportJob, JobRun, LibraryItem, ModelConfig, Project, SessionLocal, Shot, init_db
 from .musetalk_runner import check_musetalk_status
 from .providers import DEFAULT_STYLES
-from .routers import agent, assets, canvas, export, jobs, library, models, projects, tools, updater
+from .routers import agent, assets, canvas, director3d, export, jobs, library, models, projects, tools, updater
 from .security import get_api_token, is_lan_allowed, is_local_token_required, is_loopback_host
 from .starter_pack import seed_starter_library, seed_starter_templates
 
@@ -380,6 +380,7 @@ app.include_router(updater.router)
 app.include_router(tools.router)
 app.include_router(jobs.router)
 app.include_router(agent.router)
+app.include_router(director3d.router)
 
 
 @app.get("/api/health")
@@ -425,6 +426,11 @@ def extensions_info():
         {"name": "canvas_node_update", "desc": "修改单个节点的标题、提示词或台词"},
         {"name": "canvas_node_delete", "desc": "永久删除单个节点（需 confirm=true）"},
         {"name": "canvas_edge_connect", "desc": "连接两个节点建立上下游关联"},
+        {"name": "director3d_get_scene", "desc": "读取分镜的 3D 导演台场景、机位、站位与画面位置"},
+        {"name": "director3d_set_camera", "desc": "设置分镜 3D 景别、机位角度、焦距与运镜轨迹"},
+        {"name": "director3d_move_character", "desc": "移动或旋转 3D 场景中的人物/元素站位"},
+        {"name": "director3d_export", "desc": "导出 3D 构图参考图与结构化提示词并回填分镜"},
+        {"name": "director3d_copy_snapshot", "desc": "复制分镜 3D 场景快照到同场景另一分镜"},
     ]
     mcp_config = {
         "mcpServers": {

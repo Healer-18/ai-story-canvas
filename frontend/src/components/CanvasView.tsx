@@ -122,6 +122,7 @@ const CanvasInner: React.FC<Props> = ({
   const [draggingFile, setDraggingFile] = useState(false)
   const [director3DOpen, setDirector3DOpen] = useState(false)
   const [director3DTargetAssetId, setDirector3DTargetAssetId] = useState<number | null>(null)
+  const [director3DTargetShotId, setDirector3DTargetShotId] = useState<number | null>(null)
   const [quickMenu, setQuickMenu] = useState<{ screenX: number; screenY: number; flowX: number; flowY: number } | null>(null)
   const lastPaneClickRef = useRef<number>(0)
 
@@ -209,6 +210,7 @@ const CanvasInner: React.FC<Props> = ({
       setTemplatesOpen(true)
     } else if (launchIntent === 'camera3d') {
       setDirector3DTargetAssetId(null)
+      setDirector3DTargetShotId(shots[0]?.id ?? null)
       setDirector3DOpen(true)
     } else if (launchIntent === 'grid4') {
       setCanvasMode('pipeline')
@@ -576,11 +578,22 @@ const CanvasInner: React.FC<Props> = ({
       return
     }
     if (asset_type === 'camera3d') {
+      if (shots.length > 0) {
+        const activeSid =
+          selectedNode && (selectedNode.data?.kind === 'shot_image' || selectedNode.data?.kind === 'shot_video')
+            ? Number(selectedNode.data.entityId)
+            : shots[0].id
+        setDirector3DTargetAssetId(null)
+        setDirector3DTargetShotId(activeSid)
+        setDirector3DOpen(true)
+        return
+      }
       try {
         const created = await api.createQuickCanvasNode(projectId, { asset_type: 'camera3d', name: '3D 机位构图', x: posX, y: posY })
         await onRefresh()
         if (created.asset?.id) {
           setDirector3DTargetAssetId(created.asset.id)
+          setDirector3DTargetShotId(null)
           setDirector3DOpen(true)
         }
       } catch (err: any) {
@@ -1475,17 +1488,43 @@ const CanvasInner: React.FC<Props> = ({
                 <img src={selectedNode.data.imageUrl} className="mb-3 max-h-44 w-full rounded-2xl border border-line bg-[#06080d] object-contain" />
               )}
 
-              {/* 3D 导演取景器快捷入口 */}
-              {selectedNode.data.kind === 'camera3d' && (
-                <button
-                  onClick={() => {
-                    setDirector3DTargetAssetId(selectedNode.data.entityId)
-                    setDirector3DOpen(true)
-                  }}
-                  className="btn-aurora mb-3 flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold"
-                >
-                  <Camera className="h-3.5 w-3.5" /> 打开 3D 导演取景器调整机位
-                </button>
+              {/* 3D 导演取景器快捷入口（独立 3D 节点或任意分镜节点均可直连） */}
+              {(selectedNode.data.kind === 'camera3d' ||
+                selectedNode.data.kind === 'shot_image' ||
+                selectedNode.data.kind === 'shot_video') && (
+                <div className="mb-3 space-y-2">
+                  {selectedNode.data.compositionSource === 'director_3d' && (
+                    <div className="flex items-center justify-between rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] text-emerald-200">
+                      <span>构图来源：3D 导演台（已绑定）</span>
+                      {selectedNode.data.director3dRefUrl && (
+                        <a
+                          href={selectedNode.data.director3dRefUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline hover:text-white"
+                        >
+                          查看参考图
+                        </a>
+                      )}
+                    </div>
+                  )}
+                  <button
+                    onClick={() => {
+                      if (selectedNode.data.kind === 'camera3d') {
+                        setDirector3DTargetAssetId(selectedNode.data.entityId)
+                        setDirector3DTargetShotId(null)
+                      } else {
+                        setDirector3DTargetAssetId(null)
+                        setDirector3DTargetShotId(Number(selectedNode.data.entityId))
+                      }
+                      setDirector3DOpen(true)
+                    }}
+                    className="btn-aurora flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold"
+                  >
+                    <Camera className="h-3.5 w-3.5" />
+                    {selectedNode.data.kind === 'camera3d' ? '打开 3D 导演台调整机位' : '在 3D 导演台摆机位与站位'}
+                  </button>
+                </div>
               )}
 
               {/* 四宫格 / 九宫格无损裁切选镜 */}
@@ -2274,10 +2313,17 @@ const CanvasInner: React.FC<Props> = ({
         </div>
       )}
 
-      {/* 3D 导演取景器弹窗 */}
+      {/* 3D 导演台弹窗（支持分镜落库回填与独立节点兼容模式） */}
       <Director3DModal
         open={director3DOpen}
+        shotId={director3DTargetShotId}
+        shots={shots.map((s) => ({ id: s.id, order_index: s.order_index, title: s.title, shot_type: s.shot_type }))}
         onClose={() => setDirector3DOpen(false)}
+        onToast={onToast}
+        onExported={async () => {
+          await onRefresh()
+          await loadGraph()
+        }}
         onConfirm={async (file, metaText) => {
           let targetId = director3DTargetAssetId
           if (!targetId) {

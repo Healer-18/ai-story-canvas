@@ -2,6 +2,9 @@ import type {
   AgentSummary,
   Asset,
   CanvasGroup,
+  Director3DSceneState,
+  Director3DShotDetail,
+  Director3DTemplate,
   ExportJob,
   ExtensionsInfo,
   FreeCanvasBoard,
@@ -364,6 +367,42 @@ export const api = {
   pauseJob: (jobId: string) => req<JobRun>(`/api/jobs/${jobId}/pause`, { method: 'POST' }),
   resumeJob: (jobId: string, confirmOverLimit = false) =>
     req<JobRun>(`/api/jobs/${jobId}/resume`, { method: 'POST', body: JSON.stringify({ confirm_over_limit: confirmOverLimit }) }),
+
+  // 3D 导演台（场景编辑、快照落库、跨镜复用、模板资产库与构图导出回填）
+  listDirector3DTemplates: () =>
+    req<{ builtin: Director3DTemplate[]; custom: Director3DTemplate[]; shot_sizes: string[] }>('/api/director3d/templates'),
+  saveDirector3DTemplate: (payload: { name: string; description?: string; tags?: string; state: Director3DSceneState }) =>
+    req<{ ok: boolean; template: LibraryItem; state: Director3DSceneState }>('/api/director3d/templates', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteDirector3DTemplate: (libraryItemId: number) =>
+    req<{ ok: boolean }>(`/api/director3d/templates/${libraryItemId}`, { method: 'DELETE' }),
+  getShotDirector3D: (shotId: number) => req<Director3DShotDetail>(`/api/director3d/shots/${shotId}`),
+  saveShotDirector3D: (shotId: number, state: Director3DSceneState) =>
+    req<{ ok: boolean; shot_id: number; state: Director3DSceneState; composition_prompt: string; motion_prompt: string }>(
+      `/api/director3d/shots/${shotId}`,
+      { method: 'PUT', body: JSON.stringify({ state }) },
+    ),
+  exportShotDirector3D: (
+    shotId: number,
+    payload: { state?: Director3DSceneState; mode?: 'both' | 'prompt_only' | 'ref_only'; ref_image_base64?: string },
+  ) =>
+    req<{
+      ok: boolean
+      shot: Shot
+      state: Director3DSceneState
+      export_mode: string
+      composition_source: string
+      composition_prompt: string
+      motion_prompt: string
+      ref_image_url: string
+    }>(`/api/director3d/shots/${shotId}/export`, { method: 'POST', body: JSON.stringify(payload) }),
+  copyShotDirector3D: (shotId: number, targetShotId: number, keepTargetCamera = true) =>
+    req<{ ok: boolean; source_shot_id: number; target_shot_id: number; state: Director3DSceneState }>(
+      `/api/director3d/shots/${shotId}/copy-to/${targetShotId}`,
+      { method: 'POST', body: JSON.stringify({ keep_target_camera: keepTargetCamera }) },
+    ),
 
   // 一键成片导出
   createExport: (

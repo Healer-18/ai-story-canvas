@@ -114,7 +114,96 @@ export interface Shot {
   audio_url: string
   audio_status: 'idle' | 'running' | 'done' | 'failed'
   audio_duration_sec: number
+  director_3d?: Director3DSceneState
+  director_3d_ref_url?: string
+  composition_source?: string
   error_message: string
+}
+
+export interface Director3DElement {
+  id: string
+  kind: 'character' | 'prop' | 'scenery'
+  name: string
+  asset_id: number
+  color: string
+  x: number
+  y: number
+  z: number
+  yaw: number
+  scale: number
+  shape: string
+}
+
+export interface Director3DCamera {
+  shot_size: '远景' | '全景' | '中景' | '近景' | '特写'
+  yaw: number
+  pitch: number
+  dist: number
+  focal: number
+  target_x: number
+  target_y: number
+  target_z: number
+}
+
+export interface Director3DMotionTrack {
+  enabled: boolean
+  motion_type: '静止' | '推' | '拉' | '摇' | '移' | '跟' | '环绕'
+  start_camera: Director3DCamera
+  end_camera: Director3DCamera
+}
+
+export interface Director3DSceneState {
+  version?: number
+  template: string
+  aspect_ratio: '9:16' | '16:9'
+  elements: Director3DElement[]
+  camera: Director3DCamera
+  motion_track: Director3DMotionTrack
+  export_mode: 'both' | 'prompt_only' | 'ref_only'
+  composition_prompt?: string
+  motion_prompt?: string
+  updated_at?: string
+}
+
+export interface Director3DTemplate {
+  id: string
+  library_item_id?: number
+  name: string
+  category: string
+  description: string
+  image_url?: string
+  camera?: Director3DCamera
+  elements?: Director3DElement[]
+  state?: Director3DSceneState
+  is_custom?: boolean
+}
+
+export interface Director3DShotDetail {
+  shot_id: number
+  project_id: number
+  shot_title: string
+  order_index: number
+  aspect_ratio: '9:16' | '16:9'
+  state: Director3DSceneState
+  composition_prompt: string
+  motion_prompt: string
+  layout: {
+    id: string
+    kind: string
+    name: string
+    asset_id: number
+    screen_u: number
+    screen_v: number
+    depth: number
+    in_frame: boolean
+    screen_position: string
+    facing: string
+  }[]
+  recommended_mode: { mode: 'both' | 'prompt_only' | 'ref_only'; reason: string }
+  director_3d_ref_url: string
+  composition_source: string
+  project_assets: { id: number; asset_type: string; name: string; image_url: string }[]
+  project_shots: { id: number; order_index: number; title: string; shot_type: string }[]
 }
 
 export type ModelCapability = 'llm' | 'image' | 'video' | 'tts'

@@ -272,6 +272,85 @@ MCP_TOOLS: List[Dict[str, Any]] = [
             "required": ["project_id", "source", "target"],
         },
     },
+    # 新增 3D 导演台机位与构图读写工具（v3.6.0）
+    {
+        "name": "director3d_get_scene",
+        "description": "读取指定分镜的 3D 导演台场景快照、机位参数、人物屏幕位置与推荐导出模式。示例：{\"shot_id\": 1}",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"shot_id": {"type": "integer", "description": "分镜 ID"}},
+            "required": ["shot_id"],
+        },
+    },
+    {
+        "name": "director3d_set_camera",
+        "description": "设置分镜 3D 景别（远景/全景/中景/近景/特写）、机位角度/焦距或运镜轨迹（推/拉/摇/移/跟/环绕）。示例：{\"shot_id\": 3, \"shot_size\": \"近景\", \"pitch\": -10, \"auto_export\": true}",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "shot_id": {"type": "integer"},
+                "shot_size": {"type": "string", "enum": ["远景", "全景", "中景", "近景", "特写"]},
+                "yaw": {"type": "number"},
+                "pitch": {"type": "number"},
+                "dist": {"type": "number"},
+                "focal": {"type": "number"},
+                "aspect_ratio": {"type": "string", "enum": ["16:9", "9:16"]},
+                "template_id": {"type": "string", "enum": ["indoor", "street", "stage", "product"]},
+                "motion_type": {"type": "string", "enum": ["静止", "推", "拉", "摇", "移", "跟", "环绕"]},
+                "enable_motion_track": {"type": "boolean"},
+                "end_shot_size": {"type": "string", "enum": ["远景", "全景", "中景", "近景", "特写"]},
+                "auto_export": {"type": "boolean"},
+                "export_mode": {"type": "string", "enum": ["both", "prompt_only", "ref_only"]},
+            },
+            "required": ["shot_id"],
+        },
+    },
+    {
+        "name": "director3d_move_character",
+        "description": "移动或旋转 3D 场景中的人物/元素站位（支持 screen_position=left/center/right 或坐标 x/z/element_yaw/scale）。示例：{\"shot_id\": 3, \"character_name\": \"陈默\", \"screen_position\": \"left\", \"auto_export\": true}",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "shot_id": {"type": "integer"},
+                "character_name": {"type": "string"},
+                "element_id": {"type": "string"},
+                "screen_position": {"type": "string", "enum": ["left", "center", "right"]},
+                "x": {"type": "number"},
+                "y": {"type": "number"},
+                "z": {"type": "number"},
+                "element_yaw": {"type": "number"},
+                "scale": {"type": "number"},
+                "auto_export": {"type": "boolean"},
+                "export_mode": {"type": "string", "enum": ["both", "prompt_only", "ref_only"]},
+            },
+            "required": ["shot_id"],
+        },
+    },
+    {
+        "name": "director3d_export",
+        "description": "将指定分镜的 3D 场景导出为构图参考图与结构化提示词并回填分镜（支持 both / prompt_only / ref_only）。示例：{\"shot_id\": 3, \"mode\": \"both\"}",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "shot_id": {"type": "integer"},
+                "mode": {"type": "string", "enum": ["both", "prompt_only", "ref_only"]},
+            },
+            "required": ["shot_id"],
+        },
+    },
+    {
+        "name": "director3d_copy_snapshot",
+        "description": "复制源分镜的 3D 场景快照到目标分镜（默认 keep_target_camera=true 只换机位不换站位，保证连续性）。示例：{\"shot_id\": 1, \"target_shot_id\": 2, \"keep_target_camera\": true}",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "shot_id": {"type": "integer"},
+                "target_shot_id": {"type": "integer"},
+                "keep_target_camera": {"type": "boolean"},
+            },
+            "required": ["shot_id", "target_shot_id"],
+        },
+    },
 ]
 
 
@@ -329,6 +408,28 @@ def _call_mcp_tool(name: str, args: Dict[str, Any]) -> Any:
         return _api("DELETE", f"/api/agent/nodes/{args['node_id']}", params={"project_id": int(args["project_id"]), "confirm": "true"})
     if name == "canvas_edge_connect":
         return _api("POST", "/api/agent/nodes/connect", args)
+    if name == "director3d_get_scene":
+        return _api("GET", f"/api/director3d/shots/{int(args['shot_id'])}")
+    if name == "director3d_set_camera":
+        sid = int(args["shot_id"])
+        body = {k: v for k, v in args.items() if k != "shot_id"}
+        return _api("POST", f"/api/director3d/shots/{sid}/adjust", body)
+    if name == "director3d_move_character":
+        sid = int(args["shot_id"])
+        body = {k: v for k, v in args.items() if k != "shot_id"}
+        return _api("POST", f"/api/director3d/shots/{sid}/adjust", body)
+    if name == "director3d_export":
+        sid = int(args["shot_id"])
+        body = {"mode": args.get("mode")} if args.get("mode") else {}
+        return _api("POST", f"/api/director3d/shots/{sid}/export", body)
+    if name == "director3d_copy_snapshot":
+        sid = int(args["shot_id"])
+        tid = int(args["target_shot_id"])
+        return _api(
+            "POST",
+            f"/api/director3d/shots/{sid}/copy-to/{tid}",
+            {"keep_target_camera": bool(args.get("keep_target_camera", True))},
+        )
     raise ValueError(f"未知 MCP 工具：{name}")
 
 
@@ -439,6 +540,33 @@ def main() -> None:
     p_upd = sub.add_parser("update", help="检查或执行纯覆盖更新")
     p_upd.add_argument("--apply", action="store_true")
 
+    p_d3g = sub.add_parser("director3d-get", help="读取分镜 3D 导演台场景与机位参数")
+    p_d3g.add_argument("shot_id", type=int)
+
+    p_d3c = sub.add_parser("director3d-camera", help="调整分镜 3D 景别、机位或运镜轨迹")
+    p_d3c.add_argument("shot_id", type=int)
+    p_d3c.add_argument("--size", dest="shot_size", default=None)
+    p_d3c.add_argument("--yaw", type=float, default=None)
+    p_d3c.add_argument("--pitch", type=float, default=None)
+    p_d3c.add_argument("--focal", type=float, default=None)
+    p_d3c.add_argument("--motion", dest="motion_type", default=None)
+
+    p_d3m = sub.add_parser("director3d-move", help="移动 3D 场景中的人物站位")
+    p_d3m.add_argument("shot_id", type=int)
+    p_d3m.add_argument("--name", dest="character_name", default=None)
+    p_d3m.add_argument("--pos", dest="screen_position", choices=["left", "center", "right"], default=None)
+    p_d3m.add_argument("--x", type=float, default=None)
+    p_d3m.add_argument("--z", type=float, default=None)
+
+    p_d3e = sub.add_parser("director3d-export", help="导出分镜 3D 构图参考图与结构化提示词")
+    p_d3e.add_argument("shot_id", type=int)
+    p_d3e.add_argument("--mode", choices=["both", "prompt_only", "ref_only"], default=None)
+
+    p_d3cp = sub.add_parser("director3d-copy", help="复制分镜 3D 快照到目标分镜")
+    p_d3cp.add_argument("shot_id", type=int)
+    p_d3cp.add_argument("target_shot_id", type=int)
+    p_d3cp.add_argument("--copy-camera", action="store_true", help="连同机位一起复制（默认只复制站位）")
+
     sub.add_parser("mcp", help="以标准 stdio 模式启动 MCP Server")
     args = parser.parse_args()
 
@@ -487,6 +615,18 @@ def main() -> None:
         out = _api("POST", f"/api/projects/{args.project_id}/export", {})
     elif args.cmd == "update":
         out = _api("POST", "/api/updater/apply", {}) if args.apply else _api("GET", "/api/updater/check")
+    elif args.cmd == "director3d-get":
+        out = _api("GET", f"/api/director3d/shots/{args.shot_id}")
+    elif args.cmd == "director3d-camera":
+        body = {k: v for k, v in vars(args).items() if k in ("shot_size", "yaw", "pitch", "focal", "motion_type") and v is not None}
+        out = _api("POST", f"/api/director3d/shots/{args.shot_id}/adjust", body)
+    elif args.cmd == "director3d-move":
+        body = {k: v for k, v in vars(args).items() if k in ("character_name", "screen_position", "x", "z") and v is not None}
+        out = _api("POST", f"/api/director3d/shots/{args.shot_id}/adjust", body)
+    elif args.cmd == "director3d-export":
+        out = _api("POST", f"/api/director3d/shots/{args.shot_id}/export", {"mode": args.mode} if args.mode else {})
+    elif args.cmd == "director3d-copy":
+        out = _api("POST", f"/api/director3d/shots/{args.shot_id}/copy-to/{args.target_shot_id}", {"keep_target_camera": not args.copy_camera})
     else:
         parser.print_help()
         return

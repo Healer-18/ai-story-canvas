@@ -467,6 +467,60 @@ async def _try_execute_canvas_agent_command(project: Project, content: str, db: 
             res = apply_workflow_template(project.id, chosen.id, db)
             return f"✅ 已在画布上为你展开模板「{chosen.name}」（新增 {res['created_count']} 个打组节点与连线），切到「画布」即可查看并一键连跑！"
 
+    # 4.5 一句话操控 3D 导演台构图与机位（例如：「镜 3 推到近景、人物移到画面左侧」「把镜1的3D站位复制到镜2」）
+    if shots:
+        d3d_copy_m = re.search(r"(?:把|将)?(?:第|分镜|镜)\s*(\d+)\s*.*?(?:3D|三维|站位|快照).*?(?:复制到|同步到|套用到)(?:第|分镜|镜)\s*(\d+)", text, re.IGNORECASE)
+        if d3d_copy_m:
+            from .director3d import CopySnapshotRequest, copy_snapshot_to_shot
+
+            s_idx = max(0, min(len(shots) - 1, int(d3d_copy_m.group(1)) - 1))
+            t_idx = max(0, min(len(shots) - 1, int(d3d_copy_m.group(2)) - 1))
+            keep_cam = "连同机位" not in text and "机位也" not in text
+            res = copy_snapshot_to_shot(shots[s_idx].id, shots[t_idx].id, CopySnapshotRequest(keep_target_camera=keep_cam), db)
+            return (
+                f"✅ 已将「{shots[s_idx].title}」的 3D 场景快照复制到「{shots[t_idx].title}」"
+                f"（{'仅复制站位与场景，保留目标独立机位' if keep_cam else '连同机位一并复制'}），可在 3D 导演台中继续微调。"
+            )
+
+        d3d_shot_m = re.search(r"(?:第|分镜|镜)\s*(\d+)", text)
+        d3d_size = next((sz for sz in ("远景", "全景", "中景", "近景", "特写") if sz in text), None)
+        d3d_pos = (
+            "left" if any(k in text for k in ("画面左侧", "画面左边", "移到左", "靠左", "左移"))
+            else ("right" if any(k in text for k in ("画面右侧", "画面右边", "移到右", "靠右", "右移"))
+                  else ("center" if any(k in text for k in ("画面中央", "画面中间", "居中", "移到中间")) else None))
+        )
+        d3d_pitch = -12.0 if "仰拍" in text else (22.0 if "俯拍" in text else (6.0 if "平视" in text else None))
+        d3d_motion = next((mv for mv in ("环绕", "推", "拉", "摇", "移", "跟") if (f"{mv}镜" in text or f"运镜{mv}" in text or (mv == "推" and "推到" in text))), None)
+        is_d3d_intent = bool(
+            (d3d_shot_m or "3D" in text.upper() or "构图" in text or "机位" in text)
+            and (d3d_size or d3d_pos or d3d_pitch is not None or "导出3D" in text.upper() or "3D导演台" in text.upper())
+        )
+        if is_d3d_intent and not any(k in text for k in ("新增", "加一个", "加一镜", "增加分镜", "增加镜头")):
+            from .director3d import AdjustDirector3DRequest, adjust_shot_director3d
+
+            target_idx = max(0, min(len(shots) - 1, int(d3d_shot_m.group(1)) - 1)) if d3d_shot_m else 0
+            target_shot = shots[target_idx]
+            char_name = next((a.name for a in assets if a.asset_type == "character" and a.name and a.name in text), None)
+            adj = AdjustDirector3DRequest(
+                shot_size=d3d_size,
+                pitch=d3d_pitch,
+                character_name=char_name,
+                screen_position=d3d_pos,
+                motion_type=d3d_motion,
+                enable_motion_track=True if d3d_motion else None,
+                auto_export=True,
+            )
+            res = adjust_shot_director3d(target_shot.id, adj, db)
+            cam = res["state"]["camera"]
+            char_layout = [r for r in res.get("layout", []) if r.get("kind") == "character"]
+            pos_txt = "、".join(f"{c['name']}({c['screen_position']}/{c['facing']})" for c in char_layout[:3]) or "无角色"
+            return (
+                f"✅ 已通过 3D 导演台调整「{target_shot.title}」并回填分镜：\n"
+                f"- 景别与机位：{cam['shot_size']} · {int(round(cam['focal']))}mm · 环绕 {cam['yaw']}° / 俯仰 {cam['pitch']}°\n"
+                f"- 人物站位回读：{pos_txt}\n"
+                f"- 构图来源：已标注为 `3D 导演台`（模式：{res['export_mode']}），首帧与视频生成均可直接引用。"
+            )
+
     # 5. 一键批量生成
     if any(k in text for k in ("批量生成资产", "批量生图", "批量生首帧", "批量配音")):
         from .assets import batch_generate

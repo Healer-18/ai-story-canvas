@@ -671,7 +671,18 @@ async def generate_shot_image(
             if desc:
                 char_anchors.append(f"【{a.name}】{desc}")
 
-    # 当选择参考图生图或默认批量生首帧（mode 为空）时，自动携带正面定妆照 + 三视图设定卡 + 场景图
+    # 若分镜启用了 3D 导演台构图参考图，优先纳入构图参考列表并标记来源
+    d3d_state = {}
+    try:
+        d3d_state = json.loads(getattr(s, "director_3d_json", "{}") or "{}")
+    except Exception:
+        d3d_state = {}
+    d3d_source = (getattr(s, "composition_source", "") or "").strip() == "director_3d"
+    d3d_ref_url = (getattr(s, "director_3d_ref_url", "") or "").strip()
+    d3d_export_mode = str(d3d_state.get("export_mode") or "both")
+    d3d_comp_prompt = str(d3d_state.get("composition_prompt") or "").strip()
+
+    # 当选择参考图生图或默认批量生首帧（mode 为空）时，自动携带 3D 导演台构图参考图 + 正面定妆照 + 三视图设定卡 + 场景图
     if payload.mode != "text_to_image" and not ref_img:
         scene_imgs = [a.image_url for a in linked_assets if a.asset_type == "scene" and a.image_url]
         char_imgs: list[str] = []
@@ -682,15 +693,23 @@ async def generate_shot_image(
                 if getattr(a, "turnaround_url", ""):
                     char_imgs.append(a.turnaround_url)
         other_imgs = [a.image_url for a in linked_assets if a.asset_type not in ("character", "scene") and a.image_url]
-        # 最多传 4 张：确保至少预留 1 个位置给场景空镜
-        if scene_imgs:
+        d3d_list = [d3d_ref_url] if (d3d_source and d3d_ref_url and d3d_export_mode in ("both", "ref_only")) else []
+        # 最多传 4 张：优先保留 3D 导演台构图参考图 + 角色设定 + 场景空镜
+        if d3d_list:
+            tail_refs = (char_imgs[:2] + scene_imgs[:1]) if scene_imgs else (char_imgs + other_imgs)[:3]
+            ref_imgs = (d3d_list + tail_refs)[:4]
+        elif scene_imgs:
             ref_imgs = char_imgs[:3] + [scene_imgs[0]]
         else:
             ref_imgs = (char_imgs + other_imgs)[:4]
 
     try:
         base_prompt = payload.prompt_override or s.visual_prompt or s.dialogue or s.title
+        if d3d_source and d3d_comp_prompt and d3d_export_mode in ("both", "prompt_only") and "【3D导演台构图】" not in base_prompt:
+            base_prompt = f"{d3d_comp_prompt} {base_prompt}"
         anchor_prefix = ""
+        if d3d_source and d3d_ref_url and d3d_export_mode in ("both", "ref_only") and payload.mode != "text_to_image":
+            anchor_prefix += "严格遵循3D导演台构图参考图的机位角度、景别与人物画面站位。"
         if char_anchors:
             anchor_prefix += f"严格保持人物外貌与服装一致（{'；'.join(char_anchors[:3])}）。"
         if ref_imgs:
@@ -701,7 +720,7 @@ async def generate_shot_image(
             prompt=final_prompt,
             title=s.title,
             subtitle=s.dialogue,
-            badge=s.shot_type,
+            badge=f"{s.shot_type}·3D导演台" if d3d_source else s.shot_type,
             style_name=p.selected_style if p else "",
             style_prompt=p.style_prompt if p else "",
             aspect_ratio=p.aspect_ratio if p else "9:16",
@@ -709,11 +728,12 @@ async def generate_shot_image(
             ref_image_rel_url=ref_img,
             ref_image_rel_urls=ref_imgs,
         )
+        base_label = "文生首帧" if payload.mode == "text_to_image" else "图生首帧"
         s.image_history_json = _push_history(
             getattr(s, "image_history_json", "[]"),
             url,
             s.image_url,
-            label="文生首帧" if payload.mode == "text_to_image" else "图生首帧",
+            label=f"3D导演台·{base_label}" if d3d_source else base_label,
         )
         s.image_url = url
         s.image_status = "done"
@@ -724,7 +744,14 @@ async def generate_shot_image(
         raise HTTPException(status_code=500, detail=f"生成分镜图失败：{exc}")
     db.commit()
     db.refresh(s)
-    return serialize_shot(s)
+    res = serialize_shot(s)
+    res["generation_meta"] = {
+        "composition_source": "director_3d" if d3d_source else "text",
+        "director_3d_ref_used": bool(d3d_source and d3d_ref_url and d3d_ref_url in ref_imgs),
+        "export_mode": d3d_export_mode if d3d_source else "",
+        "final_prompt": final_prompt,
+    }
+    return res
 
 
 @router.post("/shots/{shot_id}/generate-video")
@@ -767,7 +794,17 @@ async def generate_shot_video(
             s.image_url = src_img
             s.image_status = "done"
 
-        # 视频提示词自动融合六维运镜、运动强度、尾帧过渡描述、反向提示词与角色外貌锚点
+        # 视频提示词自动融合 3D 导演台起落幅运镜、六维运镜、运动强度、尾帧过渡描述、反向提示词与角色外貌锚点
+        d3d_state = {}
+        try:
+            d3d_state = json.loads(getattr(s, "director_3d_json", "{}") or "{}")
+        except Exception:
+            d3d_state = {}
+        d3d_source = (getattr(s, "composition_source", "") or "").strip() == "director_3d"
+        d3d_motion_prompt = str(d3d_state.get("motion_prompt") or "").strip()
+        if not src_img and d3d_source and getattr(s, "director_3d_ref_url", ""):
+            src_img = s.director_3d_ref_url
+
         vid_prompt = payload.prompt_override or s.visual_prompt or s.dialogue or s.title
         cam_motion = (s.camera_motion or "").strip()
         cam_strength = int(getattr(s, "camera_strength", 5) or 5)
@@ -780,7 +817,9 @@ async def generate_shot_video(
             hints = [f"{c.name}({(c.description or c.prompt)[:45]})" for c in chars if (c.description or c.prompt)]
             if hints:
                 hints_prefix.append(f"保持人物面部和服装稳定不变（{'、'.join(hints[:2])}）")
-        if cam_motion:
+        if d3d_source and d3d_motion_prompt:
+            hints_prefix.append(f"3D导演台{d3d_motion_prompt}，运动强度：{cam_strength}/10")
+        elif cam_motion:
             hints_prefix.append(f"运镜方式：{cam_motion}，运动强度：{cam_strength}/10")
         if tail_url:
             hints_prefix.append("画面平滑过渡衔接至尾帧构图")
@@ -799,11 +838,12 @@ async def generate_shot_video(
             mode=mode,
             title=s.title,
         )
+        base_vlabel = "图生视频" if mode == "image_to_video" else "文生视频"
         s.video_history_json = _push_history(
             getattr(s, "video_history_json", "[]"),
             url,
             s.video_url,
-            label="图生视频" if mode == "image_to_video" else "文生视频",
+            label=f"3D导演台·{base_vlabel}" if d3d_source else base_vlabel,
         )
         s.video_url = url
         s.video_status = "done"
@@ -814,7 +854,13 @@ async def generate_shot_video(
         raise HTTPException(status_code=500, detail=f"生成分镜视频失败：{exc}")
     db.commit()
     db.refresh(s)
-    return serialize_shot(s)
+    res = serialize_shot(s)
+    res["generation_meta"] = {
+        "composition_source": "director_3d" if d3d_source else "text",
+        "motion_prompt": d3d_motion_prompt if d3d_source else cam_motion,
+        "final_video_prompt": vid_prompt,
+    }
+    return res
 
 
 @router.post("/shots/{shot_id}/generate-audio")

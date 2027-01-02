@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import {
   ArrowDown,
   ArrowUp,
+  Camera,
   Film,
   History,
   Image as ImageIcon,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react'
 import { api } from '../api'
 import { appAlert, appConfirm } from './AppDialog'
+import { Director3DModal } from './Director3DModal'
 import type { ActiveView, Asset, ModelConfig, Shot, TtsVoice } from '../types'
 
 interface Props {
@@ -37,6 +39,7 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
   const [drafts, setDrafts] = useState<Record<number, { dialogue: string; visual_prompt: string }>>({})
   const [ttsVoices, setTtsVoices] = useState<TtsVoice[]>([])
   const [openNegMap, setOpenNegMap] = useState<Record<number, boolean>>({})
+  const [director3DShotId, setDirector3DShotId] = useState<number | null>(null)
   const audioUploadRef = useRef<HTMLInputElement | null>(null)
   const tailUploadRef = useRef<HTMLInputElement | null>(null)
   const uploadShotIdRef = useRef<number | null>(null)
@@ -325,6 +328,19 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
                         </span>
                       ) : null,
                     )}
+                    <button
+                      type="button"
+                      onClick={() => setDirector3DShotId(s.id)}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-medium transition ${
+                        s.composition_source === 'director_3d'
+                          ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                          : 'border-sky-400/35 bg-sky-500/10 text-sky-200 hover:bg-sky-500/20'
+                      }`}
+                      title="打开 3D 导演台调整机位、人物站位、景别与运镜轨迹并回填本镜"
+                    >
+                      <Camera className="h-3 w-3" />
+                      {s.composition_source === 'director_3d' ? '3D导演台 · 已绑定' : '3D导演台'}
+                    </button>
                     <button
                       type="button"
                       onClick={() => setPickingShotId((prev) => (prev === s.id ? null : s.id))}
@@ -865,6 +881,17 @@ export const StoryboardView: React.FC<Props> = ({ projectId, shots, assets, mode
           })
         )}
       </div>
+
+      <Director3DModal
+        open={director3DShotId !== null}
+        shotId={director3DShotId}
+        shots={shots.map((s) => ({ id: s.id, order_index: s.order_index, title: s.title, shot_type: s.shot_type }))}
+        onClose={() => setDirector3DShotId(null)}
+        onToast={onToast}
+        onExported={async () => {
+          await onRefresh()
+        }}
+      />
     </div>
   )
 }

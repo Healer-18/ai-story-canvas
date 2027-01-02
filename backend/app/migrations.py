@@ -69,10 +69,18 @@ def _mig_v3_encrypt_api_keys(engine: Engine) -> None:
                 )
 
 
+def _mig_v4_director_3d(engine: Engine) -> None:
+    """v4 为分镜补充 3D 导演台场景快照、构图参考图与构图来源字段。"""
+    _ensure_column(engine, "shots", "director_3d_json", "TEXT DEFAULT '{}'")
+    _ensure_column(engine, "shots", "director_3d_ref_url", "VARCHAR(500) DEFAULT ''")
+    _ensure_column(engine, "shots", "composition_source", "VARCHAR(40) DEFAULT ''")
+
+
 MIGRATIONS: List[Tuple[str, str, Callable[[Engine], None]]] = [
     ("v1", "历史基础字段平滑补齐", _mig_v1_baseline),
     ("v2", "新增质量验收标记与任务成本字段", _mig_v2_qc_and_jobs),
     ("v3", "历史明文模型密钥升级为加密存储", _mig_v3_encrypt_api_keys),
+    ("v4", "新增分镜 3D 导演台快照与构图通道字段", _mig_v4_director_3d),
 ]
 
 

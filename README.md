@@ -6,14 +6,14 @@
 
 **一句创意 → 全自动建流 → 生成 → 抽帧质检 → 导出 MP4 —— 本地优先 · 开源免费的 AI 短剧创作与双模节点画布工作台**
 
-[![Release](https://img.shields.io/badge/版本-v3.5.1-2563eb?style=flat-square)](https://github.com/Healer-18/ai-story-canvas/releases/latest)
+[![Release](https://img.shields.io/badge/版本-v3.6.0-2563eb?style=flat-square)](https://github.com/Healer-18/ai-story-canvas/releases/latest)
 [![CI](https://github.com/Healer-18/ai-story-canvas/actions/workflows/ci.yml/badge.svg)](https://github.com/Healer-18/ai-story-canvas/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/平台-Windows%20%7C%20macOS-0f172a?style=flat-square)](#快速开始30-秒上手)
 [![License](https://img.shields.io/badge/协议-MIT-10b981?style=flat-square)](./LICENSE)
 [![Stack](https://img.shields.io/badge/技术栈-FastAPI%20%2B%20React%20%2B%20FFmpeg-6366f1?style=flat-square)](#为什么选择星幕工坊)
 [![MCP & CLI](https://img.shields.io/badge/扩展-MCP%20%2B%20CLI-0ea5e9?style=flat-square)](#命令行与-mcp-扩展)
 
-**[⬇️ 下载最新免配置包（v3.5.1）](https://github.com/Healer-18/ai-story-canvas/releases/latest)** · **[📖 中文使用说明书](./使用说明书.md)** · **[✨ 核心界面实拍](#界面实拍预览)** · **[🚀 快速开始](#快速开始30-秒上手)**
+**[⬇️ 下载最新免配置包（v3.6.0）](https://github.com/Healer-18/ai-story-canvas/releases/latest)** · **[📖 中文使用说明书](./使用说明书.md)** · **[✨ 核心界面实拍](#界面实拍预览)** · **[🚀 快速开始](#快速开始30-秒上手)**
 
 </div>
 
@@ -87,7 +87,8 @@
 
 | 能力模块 | 真正解决什么问题 |
 | --- | --- |
-| **智能体操控台 + 一句话全自动** | 右侧新增「智能体操控台」：一句话自动完成 **建流 → 生成 → 导出 → 逐镜抽帧验收**，21 项 MCP 工具 + 全量 CLI 命令同步就绪，支持单节点增删改连线与单镜重跑。 |
+| **3D 导演台（摆机位替代复杂提示词）** | 新增完整 3D 导演台：人物/道具/布景拖放定位与角色资产绑定、4 套开箱场景模板（室内/街道/舞台/产品台）、5 档景别一键自动对焦、横竖屏安全框与起落幅 6 种运镜轨迹；一键导出构图参考图与结构化提示词直通分镜首帧与视频生成，快照落库并支持跨镜只换机位不换站位复用，同步支持 MCP 与一句话调构图。 |
+| **智能体操控台 + 一句话全自动** | 右侧新增「智能体操控台」：一句话自动完成 **建流 → 生成 → 导出 → 逐镜抽帧验收**，26 项 MCP 工具 + 全量 CLI 命令同步就绪，支持单节点增删改连线、3D 机位调控与单镜重跑。 |
 | **统一任务系统 + 费用护栏** | 任务进度落盘重启不丢，支持暂停/取消/断点续跑（跳过已完成项不重复扣费），批量生成前预估调用与费用，超限自动拦截等待确认；失败自动指数退避重试。 |
 | **逐镜抽帧验收 + 竖屏字幕修正** | 自动检查文件缺失、黑帧、画面静止、时长偏差、画幅、音轨、音量、字幕对齐与角标水印，输出抽帧接触表 PNG 并一键重跑不合格镜头；竖屏字幕默认安全边距与自适应字号。 |
 | **安全升级 + 版本化迁移 + CI** | 数据库密钥本机认证加密（`enc:v1:`）、局域网访问显式开关与令牌校验、更新包 SHA-256 校验与配置备份、版本化无损迁移、11 项 `pytest` 自动化测试与 GitHub Actions CI。 |
@@ -109,7 +110,7 @@
 
 ### Windows
 
-1. 前往 **[Releases 发行版页面](https://github.com/Healer-18/ai-story-canvas/releases/latest)** 下载最新 **`xingmu-studio-v3.5.1-win-mac-ready.zip`** 并**完整解压缩**。
+1. 前往 **[Releases 发行版页面](https://github.com/Healer-18/ai-story-canvas/releases/latest)** 下载最新 **`xingmu-studio-v3.6.0-win-mac-ready.zip`** 并**完整解压缩**。
 2. 双击 **`启动星幕工坊.vbs`**（或 **`双击启动.bat`**）静默启动并打开原生无边框桌面窗口，全程不弹黑框。
 3. （可选）双击 **`创建桌面快捷方式.bat`** 在桌面生成专属图标；退出后台可双击 **`停止星幕工坊.vbs`**。
 
@@ -128,7 +129,7 @@
 
 ## 命令行与 MCP 扩展
 
-内置标准 MCP 服务（21 项工具，版本单一来源读取 `VERSION`）与命令行工具（本地请求自动绕过系统代理环境变量）：
+内置标准 MCP 服务（26 项工具，版本单一来源读取 `VERSION`）与命令行工具（本地请求自动绕过系统代理环境变量）：
 
 ```bash
 # Windows 使用 xingmu.cmd；macOS 使用 ./xingmu
